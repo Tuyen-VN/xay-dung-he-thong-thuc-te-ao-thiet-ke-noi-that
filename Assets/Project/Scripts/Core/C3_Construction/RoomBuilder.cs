@@ -53,12 +53,17 @@ public class RoomBuilder : MonoBehaviour
 
     public void Clear()
     {
-        foreach (var pf in _placed) if (pf != null) Destroy(pf.gameObject);
+        foreach (var pf in _placed) FurnitureSpawner.Discard(pf);
         _placed.Clear();
-        if (RoomInstance != null) Destroy(RoomInstance);
+
+        if (RoomInstance != null)
+        {
+            RoomInstance.SetActive(false);
+            Destroy(RoomInstance);
+        }
         RoomInstance = null;
     }
-
+    
     // ------------------------------------------------------------------
     private List<FurnitureSlot> CollectSlots(GameObject room, RoomBuildReport report)
     {

@@ -118,10 +118,16 @@ public static class FurnitureSelector
         return best;
     }
 
-    private static int TagScore(RoomTemplateData room, List<string> tagIds)
+        private static int TagScore(RoomTemplateData room, List<string> tagIds)
     {
         if (room.roomTags == null) return 0;
-        return tagIds.Count(id => room.roomTags.Any(t =>
-            t != null && string.Equals(t.tagId, id, StringComparison.OrdinalIgnoreCase)));
+        return tagIds.Count(id => room.roomTags.Any(t => t != null && MatchesTag(t, id)));
+    }
+
+    // AI gửi tên ngắn ("bedroom"), dữ liệu dùng tagId ("TYPE_BEDROOM") -> chấp nhận cả hai.
+    private static bool MatchesTag(RoomTagData t, string id)
+    {
+        return string.Equals(t.tagId, id, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(t.tagName, id, StringComparison.OrdinalIgnoreCase);
     }
 }

@@ -278,9 +278,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::InteriorBuildController
   builder: {fileID: 317557684}
   buildOnStart: 1
-  aiJson: "{\r\n  \"room\": { \"tags\": [] },\r\n  \"furniture\": [\r\n    { \"category\":
-    \"Bed\" },\r\n    { \"category\": \"Wardrobe\" },\r\n    { \"category\": \"Desk\"
-    },\r\n    { \"category\": \"Chair\" }\r\n  ]\r\n}"
+  aiJson: "{\r\n  \"room\": { \"tags\": [\"bedroom\", \"modern\"] },\r\n  \"furniture\":
+    [\r\n    { \"category\": \"Bed\" },\r\n    { \"category\": \"Wardrobe\" },\r\n   
+    { \"category\": \"Desk\" },\r\n    { \"category\": \"Chair\" }\r\n  ]\r\n}"
 --- !u!114 &317557684
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -293,7 +293,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: fd7a66f6f659fd44dba0ef7525f4885e, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::RoomBuilder
-  catalog: {fileID: 11400000, guid: 0b6f61f572303a5418d3fc2a740f305f, type: 2}
+  catalog: {fileID: 11400000, guid: ba1f30381d8c243429dd2688039b68fa, type: 2}
   validator:
     obstacleMask:
       serializedVersion: 2
