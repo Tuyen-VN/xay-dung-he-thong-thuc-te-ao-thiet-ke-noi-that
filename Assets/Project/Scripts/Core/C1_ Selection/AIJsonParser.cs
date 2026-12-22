@@ -12,7 +12,7 @@ public class DesignRequest
 }
 
 // ---- DTO thô khớp với JSON (JsonUtility không đọc được enum dạng chữ nên dùng string) ----
-[Serializable] public class AiDesignDto { public AiRoomDto room; public List<AiFurnitureDto> furniture; }
+[Serializable] public class AiDesignDto { public AiRoomDto room; public List<AiFurnitureDto> furniture; public List<string> unsupported; }
 [Serializable] public class AiRoomDto { public List<string> tags; }
 [Serializable]
 public class AiFurnitureDto
@@ -51,9 +51,13 @@ public static class AIJsonParser
             foreach (var t in dto.room.tags)
                 if (!string.IsNullOrWhiteSpace(t)) result.roomTags.Add(t.Trim().ToLowerInvariant());
 
+        string unsupported = dto.unsupported != null && dto.unsupported.Count > 0
+            ? "Chưa hỗ trợ: " + string.Join(", ", dto.unsupported) + "." : "";
+        if (unsupported != "") result.warnings.Add(unsupported);
+
         if (dto.furniture == null || dto.furniture.Count == 0)
         {
-            error = "JSON không có mục nội thất nào.";
+            error = ("Không nhận ra món nội thất nào trong yêu cầu. " + unsupported).Trim();
             return false;
         }
 

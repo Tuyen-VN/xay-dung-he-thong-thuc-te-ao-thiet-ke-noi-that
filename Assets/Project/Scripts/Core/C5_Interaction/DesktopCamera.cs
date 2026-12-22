@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.InputSystem;
 
 // ============================================================
@@ -19,6 +19,7 @@ public class DesktopCamera : MonoBehaviour
     private float _pitch;
     private float _floorY;
     private RoomBuilder _builder;
+    private DesktopInteraction _interaction;
 
     private void OnEnable()
     {
@@ -76,6 +77,10 @@ public class DesktopCamera : MonoBehaviour
     {
         var kb = Keyboard.current;
         if (kb == null) return;
+
+        // Đang gõ chữ thì W A S D là chữ, không phải lệnh đi
+        if (_interaction == null && _builder != null) _interaction = _builder.GetComponent<DesktopInteraction>();
+        if (_interaction != null && _interaction.IsTyping) return;
 
         var dir = Vector3.zero;
         if (kb.wKey.isPressed) dir.z += 1f;

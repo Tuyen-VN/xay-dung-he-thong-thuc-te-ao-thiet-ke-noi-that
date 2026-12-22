@@ -258,6 +258,7 @@ GameObject:
   - component: {fileID: 317557684}
   - component: {fileID: 317557683}
   - component: {fileID: 317557689}
+  - component: {fileID: 317557690}
   m_Layer: 0
   m_Name: RoomBuilder
   m_TagString: Untagged
@@ -331,7 +332,24 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::DesktopInteraction
   viewCamera: {fileID: 0}
   maxDistance: 20
+  rotateStep: 15
   selectedColor: {r: 0.2, g: 0.9, b: 1, a: 1}
+  validColor: {r: 0.3, g: 1, b: 0.4, a: 1}
+  invalidColor: {r: 1, g: 0.25, b: 0.2, a: 1}
+--- !u!114 &317557690
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 317557682}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 78ad9c76e58196748bc2e1500370bf74, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::AiDesignController
+  model: gemini-3.5-flash-lite
+  useSampleReply: 1
 --- !u!1 &961739749
 GameObject:
   m_ObjectHideFlags: 0

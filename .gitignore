@@ -48,3 +48,6 @@ node_modules/
 
 # Ban luu thu khi chay trong Unity
 /Designs/
+
+# Khoa API, khong dua len GitHub
+gemini_key.txt*

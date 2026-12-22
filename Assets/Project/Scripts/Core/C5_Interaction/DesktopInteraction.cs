@@ -32,12 +32,14 @@ public class DesktopInteraction : MonoBehaviour
         "WASD: đi   Shift: đi nhanh   Giữ chuột phải: nhìn quanh\n" +
         "Chuột trái: chọn, giữ để kéo   Q / E: xoay   R: thay   X: xóa   Esc: hủy\n" +
         "Tab: chọn món   (nhanh: 1 giường  2 tủ  3 bàn  4 ghế)\n" +
-        "N: phòng trống mới   F5: lưu mới   F9: thiết kế đã lưu";
+        "T: nhờ AI dựng phòng   N: phòng trống   F5: lưu mới   F9: đã lưu";
 
     private RoomBuilder _builder;
     private DesignSession _session;
     private DesktopDesignMenu _menu;
     private DesktopListMenu _list;
+    private DesktopPromptPanel _prompt;
+    private AiDesignController _ai;
     private SelectionBox _box;
     private PlacedFurniture _selected;
     private Mode _mode = Mode.Idle;
@@ -52,19 +54,27 @@ public class DesktopInteraction : MonoBehaviour
     private bool _dragStarted;
     private ValidationResult _state;
 
+    // Đang gõ chữ: camera và các phím tắt phải đứng yên
+    public bool IsTyping { get { return _prompt != null && _prompt.IsOpen; } }
+
     private Camera Cam { get { return viewCamera != null ? viewCamera : Camera.main; } }
     private FurniturePlacer Placer { get { return _builder.Placer; } }
 
     private void Awake()
     {
         _builder = GetComponent<RoomBuilder>();
-        _session = GetComponent<DesignSession>();
-        if (_session == null) _session = gameObject.AddComponent<DesignSession>();
-        _menu = GetComponent<DesktopDesignMenu>();
-        if (_menu == null) _menu = gameObject.AddComponent<DesktopDesignMenu>();
-        _list = GetComponent<DesktopListMenu>();
-        if (_list == null) _list = gameObject.AddComponent<DesktopListMenu>();
+        _session = GetOrAdd<DesignSession>();
+        _menu = GetOrAdd<DesktopDesignMenu>();
+        _list = GetOrAdd<DesktopListMenu>();
+        _prompt = GetOrAdd<DesktopPromptPanel>();
+        _ai = GetOrAdd<AiDesignController>();
         _box = SelectionBox.Create();
+    }
+
+    private T GetOrAdd<T>() where T : Component
+    {
+        var c = GetComponent<T>();
+        return c != null ? c : gameObject.AddComponent<T>();
     }
 
     private void Update()
@@ -84,10 +94,18 @@ public class DesktopInteraction : MonoBehaviour
             return;
         }
         if (_list.IsOpen) { _list.HandleKeys(kb); return; }
+        if (_prompt.IsOpen)
+        {
+            string text = _prompt.HandleKeys();
+            if (text != null) _ai.Submit(text, Say);
+            return;
+        }
+        if (_ai.IsBusy && kb.escapeKey.wasPressedThisFrame) { _ai.Cancel(); Say("Đã hủy yêu cầu AI."); return; }
 
         // Hai phím này dùng được cả khi chưa có phòng nào
         if (_mode == Mode.Idle)
         {
+            if (kb.tKey.wasPressedThisFrame && !_ai.IsBusy) { Deselect(); _prompt.Open(); return; }
             if (kb.nKey.wasPressedThisFrame) { OpenRoomList(); return; }
             if (kb.f9Key.wasPressedThisFrame) { Deselect(); _menu.Open(_session); return; }
         }
