@@ -1,0 +1,72 @@
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+// ============================================================
+// CORE 5 (máy tính): đi lại và nhìn quanh phòng.
+// WASD: đi | Shift: đi nhanh | giữ chuột phải: nhìn quanh
+// Gắn vào Main Camera. Trong VR, phần này được thay bằng XR Origin.
+// ============================================================
+[RequireComponent(typeof(Camera))]
+public class DesktopCamera : MonoBehaviour
+{
+    public float walkSpeed = 2f;
+    public float runSpeed = 4f;
+    public float lookSensitivity = 0.12f;
+    [Tooltip("Độ cao mắt so với mặt sàn (m).")]
+    public float eyeHeight = 1.6f;
+
+    private float _yaw;
+    private float _pitch;
+
+    private void Start()
+    {
+        var e = transform.eulerAngles;
+        _yaw = e.y;
+        _pitch = e.x > 180f ? e.x - 360f : e.x;
+        GetComponent<Camera>().nearClipPlane = 0.05f; // đứng sát đồ không bị cắt hình
+    }
+
+    private void Update()
+    {
+        Look();
+        Walk();
+    }
+
+    private void OnDisable()
+    {
+        Cursor.lockState = CursorLockMode.None;
+    }
+
+    private void Look()
+    {
+        var mouse = Mouse.current;
+        if (mouse == null) return;
+
+        // Khóa con trỏ khi đang nhìn quanh để chuột không chạy ra ngoài cửa sổ
+        if (mouse.rightButton.wasPressedThisFrame) Cursor.lockState = CursorLockMode.Locked;
+        if (mouse.rightButton.wasReleasedThisFrame) Cursor.lockState = CursorLockMode.None;
+        if (!mouse.rightButton.isPressed) return;
+
+        Vector2 d = mouse.delta.ReadValue() * lookSensitivity;
+        _yaw += d.x;
+        _pitch = Mathf.Clamp(_pitch - d.y, -80f, 80f);
+        transform.rotation = Quaternion.Euler(_pitch, _yaw, 0f);
+    }
+
+    private void Walk()
+    {
+        var kb = Keyboard.current;
+        if (kb == null) return;
+
+        var dir = Vector3.zero;
+        if (kb.wKey.isPressed) dir.z += 1f;
+        if (kb.sKey.isPressed) dir.z -= 1f;
+        if (kb.dKey.isPressed) dir.x += 1f;
+        if (kb.aKey.isPressed) dir.x -= 1f;
+
+        float speed = kb.leftShiftKey.isPressed ? runSpeed : walkSpeed;
+        var pos = transform.position + Quaternion.Euler(0f, _yaw, 0f) * dir.normalized * speed * Time.deltaTime;
+        pos.y = eyeHeight;
+        transform.position = pos;
+    }
+}
