@@ -18,7 +18,7 @@ MonoBehaviour:
   styles: 02000000
   materials: 00000000
   colors: 02000000
-  width: 1.1
-  depth: 2
-  height: 0.5
+  width: 1.14
+  depth: 2.15
+  height: 0.78
   furniturePrefab: {fileID: 3405571274351087342, guid: 4638650543fdd9846837d8a46db179dd, type: 3}

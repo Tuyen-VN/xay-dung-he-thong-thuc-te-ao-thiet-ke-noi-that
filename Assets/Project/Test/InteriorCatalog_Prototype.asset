@@ -14,6 +14,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::InteriorCatalog
   furniture:
   - {fileID: 11400000, guid: 6b1ddae2a6c68e74b8ade7606312cc6a, type: 2}
+  - {fileID: 11400000, guid: 83054651b716bdc4da0b077c68298586, type: 2}
+  - {fileID: 11400000, guid: 30014b46eda5ef449bfa97c336903f68, type: 2}
+  - {fileID: 11400000, guid: 88eb7e5acbec926498a7562228944a23, type: 2}
   - {fileID: 11400000, guid: 1b4e7e60c9cc47449adf9d9fba4561ea, type: 2}
   - {fileID: 11400000, guid: 0678235bc7618044c9a77d8d111aa1cd, type: 2}
   - {fileID: 11400000, guid: 4b9125c9fa4c71b45aaa4be16ff99d97, type: 2}

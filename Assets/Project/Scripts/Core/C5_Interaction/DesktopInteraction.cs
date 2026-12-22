@@ -1,3 +1,5 @@
+﻿using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -29,11 +31,13 @@ public class DesktopInteraction : MonoBehaviour
     private const string Help =
         "WASD: đi   Shift: đi nhanh   Giữ chuột phải: nhìn quanh\n" +
         "Chuột trái: chọn, giữ để kéo   Q / E: xoay   R: thay   X: xóa   Esc: hủy\n" +
-        "Thêm món: 1 giường   2 tủ   3 bàn   4 ghế      F5: lưu mới   F9: danh sách";
+        "Tab: chọn món   (nhanh: 1 giường  2 tủ  3 bàn  4 ghế)\n" +
+        "N: phòng trống mới   F5: lưu mới   F9: thiết kế đã lưu";
 
     private RoomBuilder _builder;
     private DesignSession _session;
     private DesktopDesignMenu _menu;
+    private DesktopListMenu _list;
     private SelectionBox _box;
     private PlacedFurniture _selected;
     private Mode _mode = Mode.Idle;
@@ -58,6 +62,8 @@ public class DesktopInteraction : MonoBehaviour
         if (_session == null) _session = gameObject.AddComponent<DesignSession>();
         _menu = GetComponent<DesktopDesignMenu>();
         if (_menu == null) _menu = gameObject.AddComponent<DesktopDesignMenu>();
+        _list = GetComponent<DesktopListMenu>();
+        if (_list == null) _list = gameObject.AddComponent<DesktopListMenu>();
         _box = SelectionBox.Create();
     }
 
@@ -68,7 +74,7 @@ public class DesktopInteraction : MonoBehaviour
 
         var mouse = Mouse.current;
         var kb = Keyboard.current;
-        if (Placer == null || Cam == null || mouse == null || kb == null) return;
+        if (mouse == null || kb == null) return;
 
         // Đang mở danh sách thì các phím thuộc về danh sách
         if (_menu.IsOpen)
@@ -77,6 +83,15 @@ public class DesktopInteraction : MonoBehaviour
             if (message != null) Say(message);
             return;
         }
+        if (_list.IsOpen) { _list.HandleKeys(kb); return; }
+
+        // Hai phím này dùng được cả khi chưa có phòng nào
+        if (_mode == Mode.Idle)
+        {
+            if (kb.nKey.wasPressedThisFrame) { OpenRoomList(); return; }
+            if (kb.f9Key.wasPressedThisFrame) { Deselect(); _menu.Open(_session); return; }
+        }
+        if (Placer == null || Cam == null) return;
 
         switch (_mode)
         {
@@ -97,14 +112,14 @@ public class DesktopInteraction : MonoBehaviour
             return;
         }
 
-        if (kb.digit1Key.wasPressedThisFrame) { BeginCarry(FurnitureCategory.Bed, mouse); return; }
-        if (kb.digit2Key.wasPressedThisFrame) { BeginCarry(FurnitureCategory.Wardrobe, mouse); return; }
-        if (kb.digit3Key.wasPressedThisFrame) { BeginCarry(FurnitureCategory.Desk, mouse); return; }
-        if (kb.digit4Key.wasPressedThisFrame) { BeginCarry(FurnitureCategory.Chair, mouse); return; }
+        if (kb.digit1Key.wasPressedThisFrame) { BeginCarry(FurnitureCategory.Bed); return; }
+        if (kb.digit2Key.wasPressedThisFrame) { BeginCarry(FurnitureCategory.Wardrobe); return; }
+        if (kb.digit3Key.wasPressedThisFrame) { BeginCarry(FurnitureCategory.Desk); return; }
+        if (kb.digit4Key.wasPressedThisFrame) { BeginCarry(FurnitureCategory.Chair); return; }
 
         // Chỉ lưu, tải khi không cầm món nào, để không lưu nhầm vị trí đang kéo dở
         if (kb.f5Key.wasPressedThisFrame) { Say(_session.SaveNew()); return; }
-        if (kb.f9Key.wasPressedThisFrame) { Deselect(); _menu.Open(_session); return; }
+        if (kb.tabKey.wasPressedThisFrame) { OpenFurnitureList(); return; }
 
         if (_selected == null) return;
 
@@ -161,18 +176,22 @@ public class DesktopInteraction : MonoBehaviour
     }
 
     // ------------------------------------------------------------ Cầm món mới
-    private void BeginCarry(FurnitureCategory category, Mouse mouse)
+    private void BeginCarry(FurnitureCategory category)
     {
         var data = Placer.FirstOf(category);
-        if (data == null) { Say("Catalog không có món loại " + category + "."); return; }
+        if (data == null) Say("Catalog không có món loại " + category + ".");
+        else BeginCarry(data);
+    }
 
+    private void BeginCarry(FurnitureData data)
+    {
         // Mặt trước (+Z) của món quay về phía người dùng, làm tròn theo góc 90 độ
         float yaw = Mathf.Round((Cam.transform.eulerAngles.y + 180f) / 90f) * 90f;
         _rotation = Quaternion.Euler(0f, yaw, 0f);
         _grabOffset = Vector3.zero;
 
         Vector3 p;
-        if (!FloorPoint(mouse.position.ReadValue(), out p)) p = _builder.Current.Room.transform.position;
+        if (!FloorPoint(Mouse.current.position.ReadValue(), out p)) p = _builder.Current.Room.transform.position;
 
         _selected = Placer.BeginNew(data, p, _rotation);
         _state = Placer.Preview(_selected, p, _rotation);
@@ -194,6 +213,31 @@ public class DesktopInteraction : MonoBehaviour
         if (!_state.ok) { Say("Chưa đặt được: " + _state.reason); return; } // vẫn cầm để chọn chỗ khác
         _mode = Mode.Idle;
         Say("Đã đặt: " + Label(_selected));
+    }
+
+    // ------------------------------------------------------------ Bảng chọn (luồng Manual)
+    private void OpenRoomList()
+    {
+        Deselect();
+        var rooms = _builder.catalog.rooms.Where(r => r != null && r.roomPrefab != null).ToList();
+        _list.Open("CHỌN LOẠI PHÒNG. Phòng hiện tại nếu chưa lưu (F5) sẽ mất.",
+            rooms.Select(r => r.roomName).ToList(),
+            i =>
+            {
+                var report = _builder.BuildEmpty(rooms[i]);
+                Say(report.HasError ? report.error : "Phòng trống đã sẵn sàng. Bấm Tab để chọn món.");
+            });
+    }
+
+    private void OpenFurnitureList()
+    {
+        Deselect();
+        List<FurnitureData> items = _builder.catalog.furniture
+            .Where(f => f != null && f.furniturePrefab != null).ToList();
+        _list.Open("CHỌN NỘI THẤT (rộng x sâu x cao, mét)",
+            items.Select(f => f.furnitureName + "   " + f.width.ToString("0.00") + " x " + f.depth.ToString("0.00")
+                              + " x " + f.height.ToString("0.00")).ToList(),
+            i => BeginCarry(items[i]));
     }
 
     // ------------------------------------------------------------ Dùng chung
@@ -295,7 +339,7 @@ public class DesktopInteraction : MonoBehaviour
     {
         string current = _selected == null ? "Chưa chọn món nào" : "Đang chọn: " + Label(_selected);
         if (_selected != null && _mode != Mode.Idle && !_state.ok) current += "   [!] " + _state.reason;
-        GUI.Box(new Rect(10, 10, 480, 110), "");
-        GUI.Label(new Rect(20, 15, 465, 100), Help + "\n\n" + current + "\n" + _message);
+        GUI.Box(new Rect(10, 10, 480, 115), "");
+        GUI.Label(new Rect(20, 13, 465, 110), Help + "\n" + current + "\n" + _message);
     }
 }
