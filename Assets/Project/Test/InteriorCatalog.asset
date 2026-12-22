@@ -31,5 +31,7 @@ MonoBehaviour:
   - {fileID: 11400000, guid: c4a45fc5f6449f648b3275e414701acb, type: 2}
   - {fileID: 11400000, guid: 67bebd172fab0264193842e6dcaf7ee5, type: 2}
   - {fileID: 11400000, guid: 1b4e7e60c9cc47449adf9d9fba4561ea, type: 2}
+  - {fileID: 11400000, guid: 1b4e7e60c9cc47449adf9d9fba4561ea, type: 2}
+  - {fileID: 11400000, guid: 0678235bc7618044c9a77d8d111aa1cd, type: 2}
   rooms:
   - {fileID: 11400000, guid: 1f2f10265dd9cd644828fb94f06dc83b, type: 2}

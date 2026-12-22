@@ -12,13 +12,13 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 07e793009073aed47b07454d55333509, type: 3}
   m_Name: Wardrobe_01
   m_EditorClassIdentifier: Assembly-CSharp::FurnitureData
-  furnitureId: Wardroble_01
+  furnitureId: wardrobe_01
   furnitureName: "T\u1EE7 g\u1ED7"
   category: 1
   styles: 00000000
   materials: 00000000
   colors: 03000000
-  width: 0.7
-  depth: 1.2
-  height: 2
-  furniturePrefab: {fileID: 5915259920895599565, guid: 290a8d3bb14d77d4189f82dbad2553df, type: 3}
+  width: 1.34
+  depth: 0.79
+  height: 1.96
+  furniturePrefab: {fileID: 129302825979333900, guid: 2937e47849cbff0499de9cc9fbd96909, type: 3}
