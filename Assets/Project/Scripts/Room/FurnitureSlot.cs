@@ -1,4 +1,3 @@
-
 using UnityEngine;
 
 public class FurnitureSlot : MonoBehaviour
@@ -15,4 +14,8 @@ public class FurnitureSlot : MonoBehaviour
 
     [Header("Slot State")]
     public bool isOccupied;
+
+    // Chỉ FurniturePlacer được chiếm slot; nhả slot khi dựng phòng mới hoặc khi món rời slot.
+    public void Occupy() { isOccupied = true; }
+    public void Release() { isOccupied = false; }
 }

@@ -1,0 +1,34 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+// ============================================================
+// CORE 3: Trạng thái của căn phòng hiện tại.
+// RoomBuilder tạo ra khi dựng phòng; FurniturePlacer (Core 2) đọc và cập nhật.
+// Nhờ vậy danh sách Slot không bị mất sau khi dựng xong.
+// ============================================================
+public class RoomContext
+{
+    public readonly GameObject Room;
+    public readonly RoomTemplateData Template;
+    public readonly List<FurnitureSlot> Slots = new List<FurnitureSlot>();
+    public readonly List<PlacedFurniture> Placed = new List<PlacedFurniture>();
+
+    public RoomContext(GameObject room, RoomTemplateData template)
+    {
+        Room = room;
+        Template = template;
+    }
+
+    // Đường dẫn trong Hierarchy tính từ phòng, dùng cho báo cáo. Ví dụ: Room_room_01/SlotMaker/Bed_01
+    public string PathOf(Transform t)
+    {
+        var root = Room.transform;
+        var path = t.name;
+        while (t != root && t.parent != null)
+        {
+            t = t.parent;
+            path = t.name + "/" + path;
+        }
+        return path;
+    }
+}
