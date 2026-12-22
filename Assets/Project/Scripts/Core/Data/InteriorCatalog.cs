@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 // Danh mục dữ liệu: toàn bộ FurnitureData và RoomTemplateData mà hệ thống được phép chọn.
@@ -7,6 +8,19 @@ public class InteriorCatalog : ScriptableObject
 {
     public List<FurnitureData> furniture = new List<FurnitureData>();
     public List<RoomTemplateData> rooms = new List<RoomTemplateData>();
+
+    // Tra theo ID, dùng khi tải thiết kế đã lưu. Không phân biệt chữ hoa, chữ thường.
+    public FurnitureData FindFurniture(string id)
+    {
+        return furniture.Find(f => f != null && f.furniturePrefab != null
+                                   && string.Equals(f.furnitureId, id, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public RoomTemplateData FindRoom(string id)
+    {
+        return rooms.Find(r => r != null && r.roomPrefab != null
+                               && string.Equals(r.roomId, id, StringComparison.OrdinalIgnoreCase));
+    }
 
 #if UNITY_EDITOR
     [ContextMenu("Tải tất cả dữ liệu trong dự án")]
@@ -18,7 +32,7 @@ public class InteriorCatalog : ScriptableObject
         Debug.Log("Đã tải " + furniture.Count + " nội thất, " + rooms.Count + " mẫu phòng.");
     }
 
-    private static List<T> FindAll<T>() where T : Object
+    private static List<T> FindAll<T>() where T : UnityEngine.Object
     {
         var list = new List<T>();
         foreach (var guid in UnityEditor.AssetDatabase.FindAssets("t:" + typeof(T).Name))

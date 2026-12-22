@@ -29,9 +29,11 @@ public class DesktopInteraction : MonoBehaviour
     private const string Help =
         "WASD: đi   Shift: đi nhanh   Giữ chuột phải: nhìn quanh\n" +
         "Chuột trái: chọn, giữ để kéo   Q / E: xoay   R: thay   X: xóa   Esc: hủy\n" +
-        "Thêm món: 1 giường   2 tủ   3 bàn   4 ghế";
+        "Thêm món: 1 giường   2 tủ   3 bàn   4 ghế      F5: lưu mới   F9: danh sách";
 
     private RoomBuilder _builder;
+    private DesignSession _session;
+    private DesktopDesignMenu _menu;
     private SelectionBox _box;
     private PlacedFurniture _selected;
     private Mode _mode = Mode.Idle;
@@ -52,6 +54,10 @@ public class DesktopInteraction : MonoBehaviour
     private void Awake()
     {
         _builder = GetComponent<RoomBuilder>();
+        _session = GetComponent<DesignSession>();
+        if (_session == null) _session = gameObject.AddComponent<DesignSession>();
+        _menu = GetComponent<DesktopDesignMenu>();
+        if (_menu == null) _menu = gameObject.AddComponent<DesktopDesignMenu>();
         _box = SelectionBox.Create();
     }
 
@@ -63,6 +69,14 @@ public class DesktopInteraction : MonoBehaviour
         var mouse = Mouse.current;
         var kb = Keyboard.current;
         if (Placer == null || Cam == null || mouse == null || kb == null) return;
+
+        // Đang mở danh sách thì các phím thuộc về danh sách
+        if (_menu.IsOpen)
+        {
+            string message = _menu.HandleKeys(kb);
+            if (message != null) Say(message);
+            return;
+        }
 
         switch (_mode)
         {
@@ -87,6 +101,10 @@ public class DesktopInteraction : MonoBehaviour
         if (kb.digit2Key.wasPressedThisFrame) { BeginCarry(FurnitureCategory.Wardrobe, mouse); return; }
         if (kb.digit3Key.wasPressedThisFrame) { BeginCarry(FurnitureCategory.Desk, mouse); return; }
         if (kb.digit4Key.wasPressedThisFrame) { BeginCarry(FurnitureCategory.Chair, mouse); return; }
+
+        // Chỉ lưu, tải khi không cầm món nào, để không lưu nhầm vị trí đang kéo dở
+        if (kb.f5Key.wasPressedThisFrame) { Say(_session.SaveNew()); return; }
+        if (kb.f9Key.wasPressedThisFrame) { Deselect(); _menu.Open(_session); return; }
 
         if (_selected == null) return;
 

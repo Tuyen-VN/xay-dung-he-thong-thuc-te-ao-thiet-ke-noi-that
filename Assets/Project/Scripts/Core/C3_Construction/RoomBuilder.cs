@@ -49,6 +49,27 @@ public class RoomBuilder : MonoBehaviour
         return report;
     }
 
+    // Dựng lại phòng từ thiết kế đã lưu. Có lỗi thì trả về TRƯỚC khi dọn, nên phòng hiện tại không mất.
+    public RoomBuildReport BuildFromSave(SavedDesign design)
+    {
+        var report = new RoomBuildReport();
+        if (catalog == null) { report.error = "Chưa gán InteriorCatalog."; return report; }
+
+        var room = catalog.FindRoom(design.roomId);
+        if (room == null) { report.error = "Catalog không còn mẫu phòng '" + design.roomId + "'."; return report; }
+
+        Clear();
+        report.roomId = room.roomId;
+        report.roomName = room.roomName;
+        CreateRoom(room, report);
+
+        foreach (var item in design.furniture)
+            Placer.Restore(item, report);
+
+        if (RoomBuilt != null) RoomBuilt(Current);
+        return report;
+    }
+
     public void Clear()
     {
         if (Current == null) return;
@@ -68,7 +89,7 @@ public class RoomBuilder : MonoBehaviour
     }
 
     // ------------------------------------------------------------------
-    // Dựng khung phòng và chuẩn bị chỗ đặt đồ. Manual và Load sau này cũng dùng lại hàm này.
+    // Dựng khung phòng và chuẩn bị chỗ đặt đồ. Dùng chung cho AI, Manual và Load.
     private void CreateRoom(RoomTemplateData room, RoomBuildReport report)
     {
         var instance = Instantiate(room.roomPrefab, transform.position, transform.rotation, transform);

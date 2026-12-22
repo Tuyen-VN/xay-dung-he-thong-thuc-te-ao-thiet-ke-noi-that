@@ -175,6 +175,38 @@ public class FurniturePlacer
         return v;
     }
 
+    // Đặt lại một món từ thiết kế đã lưu, đúng vị trí và góc xoay cũ.
+    // Vị trí này từng hợp lệ nên vẫn đặt dù kiểm tra báo chạm, chỉ ghi cảnh báo, để không làm mất đồ.
+    public PlacedFurniture Restore(SavedFurniture item, RoomBuildReport report)
+    {
+        var data = _catalog.FindFurniture(item.furnitureId);
+        if (data == null)
+        {
+            report.AddFail(item.furnitureId, "Không còn trong Catalog.");
+            return null;
+        }
+
+        FurnitureSlot slot = null;
+        if (!string.IsNullOrEmpty(item.slotId))
+            slot = _room.Slots.FirstOrDefault(s => !s.isOccupied && s.slotId == item.slotId);
+
+        var root = _room.Room.transform;
+        var pf = FurnitureSpawner.Spawn(data, root.TransformPoint(item.localPosition),
+                                        root.rotation * Quaternion.Euler(0f, item.rotationY, 0f),
+                                        slot != null ? slot.transform : root, MatchTier.Full);
+        if (slot != null)
+        {
+            slot.Occupy();
+            pf.slot = slot;
+        }
+        _room.Placed.Add(pf);
+
+        var v = CheckFree(pf);
+        if (!v.ok) report.warnings.Add("'" + data.furnitureName + "' đã đặt lại nhưng: " + v.reason);
+        report.AddOk(data.category.ToString(), data, slot != null ? _room.PathOf(slot.transform) : "đặt tự do", "");
+        return pf;
+    }
+
     private ValidationResult CheckFree(PlacedFurniture pf)
     {
         var v = PlacementValidator.CheckInsideFloor(pf.box, _room.Floor);

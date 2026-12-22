@@ -45,3 +45,6 @@ node_modules/
 .env
 .env.*
 !.env.example
+
+# Ban luu thu khi chay trong Unity
+/Designs/
