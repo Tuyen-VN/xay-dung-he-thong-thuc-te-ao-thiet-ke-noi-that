@@ -1,0 +1,127 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
+
+// ============================================================
+// CORE 1 (phần 2): Lọc & lựa chọn.
+// Khác bản cũ: Rank() trả về DANH SÁCH ứng viên đã xếp hạng (không chỉ 1 món),
+// để Core 3 thử lần lượt khi món đầu bị Core 2 từ chối (kích thước / va chạm).
+// ============================================================
+
+public enum MatchTier
+{
+    Full = 0,         // khớp phong cách + màu + chất liệu
+    NoStyle = 1,      // bỏ phong cách
+    NoStyleColor = 2, // bỏ phong cách và màu
+    CategoryOnly = 3  // chỉ khớp loại đồ
+}
+
+public class FurnitureMatch
+{
+    public FurnitureData data;
+    public MatchTier tier;
+
+    public string Note
+    {
+        get
+        {
+            switch (tier)
+            {
+                case MatchTier.NoStyle: return "Bỏ qua phong cách.";
+                case MatchTier.NoStyleColor: return "Bỏ qua phong cách và màu.";
+                case MatchTier.CategoryOnly: return "Chỉ khớp theo loại đồ.";
+                default: return "";
+            }
+        }
+    }
+}
+
+public static class FurnitureSelector
+{
+    // ------------------------------------------------------------ Nội thất
+    // Trả về các món hợp lệ, món khớp nhất đứng trước. extraFilter dùng để lọc thêm (vd: vừa slot).
+    public static List<FurnitureMatch> Rank(IEnumerable<FurnitureData> items, FurnitureRequest r,
+                                            Predicate<FurnitureData> extraFilter = null)
+    {
+        var result = new List<FurnitureMatch>();
+        foreach (var i in items)
+        {
+            if (i == null || i.furniturePrefab == null || i.category != r.category) continue;
+            if (extraFilter != null && !extraFilter(i)) continue;
+
+            for (int t = 0; t <= (int)MatchTier.CategoryOnly; t++)
+            {
+                if (Matches(i, r, (MatchTier)t))
+                {
+                    result.Add(new FurnitureMatch { data = i, tier = (MatchTier)t });
+                    break;
+                }
+            }
+        }
+        // OrderBy là sắp xếp ổn định: cùng hạng giữ nguyên thứ tự trong catalog
+        return result.OrderBy(m => (int)m.tier).ToList();
+    }
+
+    private static bool Matches(FurnitureData i, FurnitureRequest r, MatchTier tier)
+    {
+        bool style = tier == MatchTier.Full;
+        bool color = tier <= MatchTier.NoStyle;
+        bool material = tier <= MatchTier.NoStyleColor;
+        return (!style || AnyOf(i.styles, r.styles))
+            && (!color || AnyOf(i.colors, r.colors))
+            && (!material || AnyOf(i.materials, r.materials));
+    }
+
+    // Danh sách yêu cầu rỗng = không đòi hỏi. Ngược lại nội thất phải có ÍT NHẤT MỘT giá trị trùng.
+    private static bool AnyOf<T>(T[] itemValues, List<T> wanted)
+    {
+        if (wanted == null || wanted.Count == 0) return true;
+        if (itemValues == null) return false;
+        return itemValues.Any(v => wanted.Contains(v));
+    }
+
+    // Giải thích vì sao không có món nào dùng được (đưa vào báo cáo / log)
+    public static string Diagnose(IEnumerable<FurnitureData> items, FurnitureRequest r, FurnitureSlot slot)
+    {
+        var all = items.Where(i => i != null && i.category == r.category).ToList();
+        if (all.Count == 0)
+            return "Catalog không có FurnitureData loại " + r.category + ".";
+
+        var withPrefab = all.Where(i => i.furniturePrefab != null).ToList();
+        if (withPrefab.Count == 0)
+            return "Có " + all.Count + " FurnitureData loại " + r.category + " nhưng chưa gán furniturePrefab.";
+
+        if (slot != null && !withPrefab.Any(i => PlacementValidator.CheckSlot(slot, i).ok))
+        {
+            var d = withPrefab[0];
+            return "Không món nào vừa slot (tối đa " + slot.maxWidth + " x " + slot.maxDepth + " m); "
+                 + "'" + d.furnitureName + "' là " + d.width + " x " + d.depth + " m (đơn vị phải là MÉT).";
+        }
+        return "Không rõ lý do.";
+    }
+
+    // ------------------------------------------------------------ Phòng
+    // Chọn mẫu phòng trùng nhiều tag nhất. Không yêu cầu tag thì lấy mẫu đầu tiên.
+    public static RoomTemplateData SelectRoom(IEnumerable<RoomTemplateData> rooms, List<string> tagIds, out int score)
+    {
+        score = 0;
+        var valid = rooms.Where(r => r != null && r.roomPrefab != null).ToList();
+        if (valid.Count == 0) return null;
+        if (tagIds == null || tagIds.Count == 0) return valid[0];
+
+        RoomTemplateData best = null;
+        foreach (var r in valid)
+        {
+            int s = TagScore(r, tagIds);
+            if (best == null || s > score) { best = r; score = s; }
+        }
+        return best;
+    }
+
+    private static int TagScore(RoomTemplateData room, List<string> tagIds)
+    {
+        if (room.roomTags == null) return 0;
+        return tagIds.Count(id => room.roomTags.Any(t =>
+            t != null && string.Equals(t.tagId, id, StringComparison.OrdinalIgnoreCase)));
+    }
+}

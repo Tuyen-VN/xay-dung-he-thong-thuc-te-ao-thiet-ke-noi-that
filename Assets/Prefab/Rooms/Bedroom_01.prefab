@@ -10,6 +10,7 @@ GameObject:
   m_Component:
   - component: {fileID: 6326349409460657483}
   - component: {fileID: 4540336858201712115}
+  - component: {fileID: 7751389776450999472}
   m_Layer: 0
   m_Name: Desk_01
   m_TagString: Untagged
@@ -33,6 +34,23 @@ Transform:
   m_Father: {fileID: 5648663202562703956}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!114 &4540336858201712115
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1081544586539262261}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2fc36f1848a4ee1489c5747a4a250829, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::FurnitureSlot
+  slotId: Desk_01
+  allowedCategory: 2
+  maxWidth: 1.5
+  maxDepth: 1
+  isOccupied: 0
+--- !u!114 &7751389776450999472
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -93,6 +111,7 @@ GameObject:
   m_Component:
   - component: {fileID: 8308254836597428325}
   - component: {fileID: 873405841953132529}
+  - component: {fileID: 1555089649087536797}
   m_Layer: 0
   m_Name: Wardrobe_01
   m_TagString: Untagged
@@ -131,7 +150,24 @@ MonoBehaviour:
   allowedCategory: 1
   maxWidth: 1.5
   maxDepth: 1
-  isOccupied: 1
+  isOccupied: 0
+--- !u!114 &1555089649087536797
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2797101272696613729}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2fc36f1848a4ee1489c5747a4a250829, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::FurnitureSlot
+  slotId: Wardrobe_01
+  allowedCategory: 1
+  maxWidth: 1.5
+  maxDepth: 1
+  isOccupied: 0
 --- !u!1 &4778412321707566625
 GameObject:
   m_ObjectHideFlags: 0
@@ -743,6 +779,7 @@ GameObject:
   m_Component:
   - component: {fileID: 1101816976310843860}
   - component: {fileID: 7451702116727774547}
+  - component: {fileID: 548830226654822042}
   m_Layer: 0
   m_Name: Chair_01
   m_TagString: Untagged
@@ -781,7 +818,24 @@ MonoBehaviour:
   allowedCategory: 3
   maxWidth: 0.8
   maxDepth: 0.8
-  isOccupied: 1
+  isOccupied: 0
+--- !u!114 &548830226654822042
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7431260296613823686}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2fc36f1848a4ee1489c5747a4a250829, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::FurnitureSlot
+  slotId: Chair_01
+  allowedCategory: 3
+  maxWidth: 0.8
+  maxDepth: 0.8
+  isOccupied: 0
 --- !u!1 &7794806849194923916
 GameObject:
   m_ObjectHideFlags: 0
@@ -792,6 +846,7 @@ GameObject:
   m_Component:
   - component: {fileID: 2068099839519261251}
   - component: {fileID: 6608103742318116376}
+  - component: {fileID: 2607570628928100057}
   m_Layer: 0
   m_Name: Bed_01
   m_TagString: Untagged
@@ -830,7 +885,24 @@ MonoBehaviour:
   allowedCategory: 0
   maxWidth: 2
   maxDepth: 2
-  isOccupied: 1
+  isOccupied: 0
+--- !u!114 &2607570628928100057
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7794806849194923916}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2fc36f1848a4ee1489c5747a4a250829, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::FurnitureSlot
+  slotId: Bed_01
+  allowedCategory: 0
+  maxWidth: 2
+  maxDepth: 2
+  isOccupied: 0
 --- !u!1 &8645952110547143261
 GameObject:
   m_ObjectHideFlags: 0
