@@ -55,6 +55,25 @@ public class PlacementValidator
         return ValidationResult.Ok;
     }
 
+    // ---- 1b) Nằm trọn trong sàn phòng (dùng cho đặt tự do) ----
+    // Cần thiết vì phía ngoài tường không có vật cản, chỉ kiểm tra va chạm thì đồ vẫn lọt ra ngoài.
+    public static ValidationResult CheckInsideFloor(OrientedBox box, Renderer floor)
+    {
+        if (floor == null) return ValidationResult.Ok;
+
+        var area = floor.localBounds;
+        for (int i = 0; i < 4; i++)
+        {
+            var corner = box.center + box.rotation * new Vector3(
+                (i & 1) == 0 ? -box.halfExtents.x : box.halfExtents.x, 0f,
+                (i & 2) == 0 ? -box.halfExtents.z : box.halfExtents.z);
+            var p = floor.transform.InverseTransformPoint(corner);
+            if (p.x < area.min.x || p.x > area.max.x || p.z < area.min.z || p.z > area.max.z)
+                return ValidationResult.Fail("Nằm ngoài phòng.");
+        }
+        return ValidationResult.Ok;
+    }
+
     // ---- 2) Va chạm 3D ----
     // 'self' là đối tượng đang kiểm tra: collider thuộc self bị bỏ qua.
     public ValidationResult CheckCollision(OrientedBox box, GameObject self)

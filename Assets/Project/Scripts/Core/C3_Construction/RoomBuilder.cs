@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+﻿using System;
 using System.Linq;
 using UnityEngine;
 
@@ -18,6 +18,9 @@ public class RoomBuilder : MonoBehaviour
     // null khi chưa dựng phòng
     public RoomContext Current { get; private set; }
     public FurniturePlacer Placer { get; private set; }
+
+    // Báo khi dựng phòng xong (camera, VR, giao diện lắng nghe; RoomBuilder không cần biết họ là ai)
+    public event Action<RoomContext> RoomBuilt;
 
     // ------------------------------------------------------------------
     public RoomBuildReport Build(DesignRequest design)
@@ -42,6 +45,7 @@ public class RoomBuilder : MonoBehaviour
         foreach (var req in design.furniture)
             Placer.PlaceRequest(req, report);
 
+        if (RoomBuilt != null) RoomBuilt(Current);
         return report;
     }
 
@@ -71,6 +75,11 @@ public class RoomBuilder : MonoBehaviour
         instance.name = "Room_" + room.roomId;
 
         Current = new RoomContext(instance, room);
+        if (Current.Floor == null)
+            report.warnings.Add("Phòng không có object 'Floor' nên không kiểm tra được đồ nằm ngoài phòng.");
+        if (Current.SpawnPoint == null)
+            report.warnings.Add("Phòng chưa có object 'PlayerSpawn', camera giữ nguyên vị trí.");
+
         CollectSlots(Current, report);
         Placer = new FurniturePlacer(Current, catalog, validator, validateCollision);
     }

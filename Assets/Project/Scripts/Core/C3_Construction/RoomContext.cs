@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 // ============================================================
@@ -13,10 +14,19 @@ public class RoomContext
     public readonly List<FurnitureSlot> Slots = new List<FurnitureSlot>();
     public readonly List<PlacedFurniture> Placed = new List<PlacedFurniture>();
 
+    // Lấy theo tên object trong prefab phòng. Có thể null nếu prefab chưa có.
+    public readonly Renderer Floor;      // object "Floor": giới hạn vùng được đặt đồ
+    public readonly Transform SpawnPoint; // object "PlayerSpawn": chỗ đứng ban đầu, +Z là hướng nhìn
+
     public RoomContext(GameObject room, RoomTemplateData template)
     {
         Room = room;
         Template = template;
+
+        var children = room.GetComponentsInChildren<Transform>();
+        var floor = children.FirstOrDefault(t => t.name == "Floor");
+        if (floor != null) Floor = floor.GetComponent<Renderer>();
+        SpawnPoint = children.FirstOrDefault(t => t.name == "PlayerSpawn");
     }
 
     // Đường dẫn trong Hierarchy tính từ phòng, dùng cho báo cáo. Ví dụ: Room_room_01/SlotMaker/Bed_01

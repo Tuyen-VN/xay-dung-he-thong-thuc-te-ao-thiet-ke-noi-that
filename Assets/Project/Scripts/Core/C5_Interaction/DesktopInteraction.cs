@@ -2,27 +2,52 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 // ============================================================
-// CORE 5 (máy tính): chọn, xóa và thêm lại nội thất bằng chuột, bàn phím.
+// CORE 5 (máy tính): chọn, thêm, kéo, xoay, thay, xóa nội thất bằng chuột và bàn phím.
 // Lớp này chỉ nhận phím rồi gọi FurniturePlacer (Core 2), không chứa luật đặt đồ.
 // Gắn vào cùng object với RoomBuilder.
 // ============================================================
 [RequireComponent(typeof(RoomBuilder))]
 public class DesktopInteraction : MonoBehaviour
 {
+    private enum Mode
+    {
+        Idle,     // không cầm gì
+        Dragging, // giữ chuột trái kéo món có sẵn
+        Carrying  // món mới đi theo chuột, bấm chuột trái để đặt
+    }
+
     [Tooltip("Để trống sẽ dùng camera có tag MainCamera.")]
     public Camera viewCamera;
     public float maxDistance = 20f;
+    public float rotateStep = 15f;
     public Color selectedColor = new Color(0.2f, 0.9f, 1f);
+    public Color validColor = new Color(0.3f, 1f, 0.4f);
+    public Color invalidColor = new Color(1f, 0.25f, 0.2f);
+
+    private const float DragThreshold = 5f; // pixel: bấm chọn mà tay hơi rung thì chưa tính là kéo
 
     private const string Help =
         "WASD: đi   Shift: đi nhanh   Giữ chuột phải: nhìn quanh\n" +
-        "Chuột trái: chọn   Delete hoặc X: xóa   Esc: bỏ chọn\n" +
-        "1: giường   2: tủ   3: bàn   4: ghế";
+        "Chuột trái: chọn, giữ để kéo   Q / E: xoay   R: thay   X: xóa   Esc: hủy\n" +
+        "Thêm món: 1 giường   2 tủ   3 bàn   4 ghế";
 
     private RoomBuilder _builder;
-    private PlacedFurniture _selected;
     private SelectionBox _box;
+    private PlacedFurniture _selected;
+    private Mode _mode = Mode.Idle;
     private string _message = "";
+
+    // Trạng thái khi đang cầm một món
+    private Vector3 _startPosition;
+    private Quaternion _startRotation;
+    private Quaternion _rotation;
+    private Vector3 _grabOffset;
+    private Vector2 _pressPoint;
+    private bool _dragStarted;
+    private ValidationResult _state;
+
+    private Camera Cam { get { return viewCamera != null ? viewCamera : Camera.main; } }
+    private FurniturePlacer Placer { get { return _builder.Placer; } }
 
     private void Awake()
     {
@@ -33,60 +58,214 @@ public class DesktopInteraction : MonoBehaviour
     private void Update()
     {
         // Dựng lại phòng làm món đang chọn biến mất -> bỏ chọn
-        if (_selected == null || !_selected.gameObject.activeInHierarchy) Select(null);
-        if (_builder.Placer == null) return;
+        if (_selected == null || !_selected.gameObject.activeInHierarchy) Deselect();
 
         var mouse = Mouse.current;
-        if (mouse != null && mouse.leftButton.wasPressedThisFrame) PickUnderCursor(mouse.position.ReadValue());
-
         var kb = Keyboard.current;
-        if (kb == null) return;
+        if (Placer == null || Cam == null || mouse == null || kb == null) return;
 
-        if (kb.escapeKey.wasPressedThisFrame) Select(null);
-        if (kb.deleteKey.wasPressedThisFrame || kb.xKey.wasPressedThisFrame) RemoveSelected();
-
-        if (kb.digit1Key.wasPressedThisFrame) Add(FurnitureCategory.Bed);
-        if (kb.digit2Key.wasPressedThisFrame) Add(FurnitureCategory.Wardrobe);
-        if (kb.digit3Key.wasPressedThisFrame) Add(FurnitureCategory.Desk);
-        if (kb.digit4Key.wasPressedThisFrame) Add(FurnitureCategory.Chair);
+        switch (_mode)
+        {
+            case Mode.Idle: UpdateIdle(mouse, kb); break;
+            case Mode.Dragging: UpdateDragging(mouse, kb); break;
+            case Mode.Carrying: UpdateCarrying(mouse, kb); break;
+        }
+        DrawBox();
     }
 
-    private void PickUnderCursor(Vector2 screenPos)
+    // ------------------------------------------------------------ Không cầm gì
+    private void UpdateIdle(Mouse mouse, Keyboard kb)
     {
-        var cam = viewCamera != null ? viewCamera : Camera.main;
-        if (cam == null) return;
+        if (mouse.leftButton.wasPressedThisFrame)
+        {
+            _selected = Pick(mouse.position.ReadValue());
+            if (_selected != null) BeginDrag(mouse.position.ReadValue());
+            return;
+        }
 
+        if (kb.digit1Key.wasPressedThisFrame) { BeginCarry(FurnitureCategory.Bed, mouse); return; }
+        if (kb.digit2Key.wasPressedThisFrame) { BeginCarry(FurnitureCategory.Wardrobe, mouse); return; }
+        if (kb.digit3Key.wasPressedThisFrame) { BeginCarry(FurnitureCategory.Desk, mouse); return; }
+        if (kb.digit4Key.wasPressedThisFrame) { BeginCarry(FurnitureCategory.Chair, mouse); return; }
+
+        if (_selected == null) return;
+
+        if (kb.escapeKey.wasPressedThisFrame) { Deselect(); return; }
+        if (RemovePressed(kb)) { RemoveSelected("Đã xóa: "); return; }
+        if (kb.rKey.wasPressedThisFrame) { ReplaceSelected(); return; }
+
+        float turn = Turn(kb);
+        if (turn != 0f)
+        {
+            var v = Placer.TryMove(_selected, _selected.FloorPosition,
+                                   Quaternion.Euler(0f, turn, 0f) * _selected.box.rotation);
+            Say(v.ok ? "Đã xoay: " + Label(_selected) : "Không xoay được: " + v.reason);
+        }
+    }
+
+    // ------------------------------------------------------------ Kéo món có sẵn
+    private void BeginDrag(Vector2 screenPoint)
+    {
+        _mode = Mode.Dragging;
+        _dragStarted = false;
+        _pressPoint = screenPoint;
+        _startPosition = _selected.FloorPosition;
+        _startRotation = _rotation = _selected.box.rotation;
+        _state = ValidationResult.Ok;
+
+        // Giữ khoảng lệch để món không nhảy tâm về đúng con trỏ
+        Vector3 p;
+        _grabOffset = FloorPoint(screenPoint, out p) ? _startPosition - p : Vector3.zero;
+    }
+
+    private void UpdateDragging(Mouse mouse, Keyboard kb)
+    {
+        if (kb.escapeKey.wasPressedThisFrame)
+        {
+            Placer.Preview(_selected, _startPosition, _startRotation);
+            _mode = Mode.Idle;
+            Say("Đã hủy, trả về chỗ cũ.");
+            return;
+        }
+
+        float turn = Turn(kb);
+        Vector2 point = mouse.position.ReadValue();
+        if (turn != 0f || (point - _pressPoint).magnitude > DragThreshold) _dragStarted = true;
+        if (_dragStarted) Follow(mouse, turn);
+
+        if (!mouse.leftButton.wasReleasedThisFrame) return;
+
+        _mode = Mode.Idle;
+        if (!_dragStarted) return; // chỉ bấm để chọn
+
+        var v = Placer.Confirm(_selected, _startPosition, _startRotation);
+        Say(v.ok ? "Đã dời: " + Label(_selected) : "Trả về chỗ cũ: " + v.reason);
+    }
+
+    // ------------------------------------------------------------ Cầm món mới
+    private void BeginCarry(FurnitureCategory category, Mouse mouse)
+    {
+        var data = Placer.FirstOf(category);
+        if (data == null) { Say("Catalog không có món loại " + category + "."); return; }
+
+        // Mặt trước (+Z) của món quay về phía người dùng, làm tròn theo góc 90 độ
+        float yaw = Mathf.Round((Cam.transform.eulerAngles.y + 180f) / 90f) * 90f;
+        _rotation = Quaternion.Euler(0f, yaw, 0f);
+        _grabOffset = Vector3.zero;
+
+        Vector3 p;
+        if (!FloorPoint(mouse.position.ReadValue(), out p)) p = _builder.Current.Room.transform.position;
+
+        _selected = Placer.BeginNew(data, p, _rotation);
+        _state = Placer.Preview(_selected, p, _rotation);
+        _mode = Mode.Carrying;
+        Say("Đang cầm: " + data.furnitureName + ". Bấm chuột trái để đặt.");
+    }
+
+    private void UpdateCarrying(Mouse mouse, Keyboard kb)
+    {
+        if (kb.escapeKey.wasPressedThisFrame || RemovePressed(kb))
+        {
+            RemoveSelected("Đã hủy: ");
+            return;
+        }
+
+        Follow(mouse, Turn(kb));
+        if (!mouse.leftButton.wasPressedThisFrame) return;
+
+        if (!_state.ok) { Say("Chưa đặt được: " + _state.reason); return; } // vẫn cầm để chọn chỗ khác
+        _mode = Mode.Idle;
+        Say("Đã đặt: " + Label(_selected));
+    }
+
+    // ------------------------------------------------------------ Dùng chung
+    private void Follow(Mouse mouse, float turn)
+    {
+        if (turn != 0f) _rotation = Quaternion.Euler(0f, turn, 0f) * _rotation;
+
+        Vector3 p;
+        // Đang giữ chuột phải để nhìn quanh thì con trỏ bị khóa, món đứng yên
+        bool hasPoint = FloorPoint(mouse.position.ReadValue(), out p) && !mouse.rightButton.isPressed;
+        var target = hasPoint ? p + _grabOffset : _selected.FloorPosition;
+        _state = Placer.Preview(_selected, target, _rotation);
+    }
+
+    private PlacedFurniture Pick(Vector2 screenPoint)
+    {
         RaycastHit hit;
-        bool ok = Physics.Raycast(cam.ScreenPointToRay(screenPos), out hit, maxDistance);
+        if (!Physics.Raycast(Cam.ScreenPointToRay(screenPoint), out hit, maxDistance)) return null;
         // Collider có thể nằm ở object con, còn PlacedFurniture luôn ở root của món
-        Select(ok ? hit.collider.GetComponentInParent<PlacedFurniture>() : null);
+        return hit.collider.GetComponentInParent<PlacedFurniture>();
     }
 
-    private void Select(PlacedFurniture pf)
+    // Điểm trên mặt sàn nằm dưới con trỏ. Tính bằng mặt phẳng nên không bị đồ đạc che.
+    private bool FloorPoint(Vector2 screenPoint, out Vector3 point)
     {
-        _selected = pf;
-        if (pf == null) _box.Hide();
-        else _box.Show(pf.box, selectedColor);
+        point = Vector3.zero;
+        var ray = Cam.ScreenPointToRay(screenPoint);
+        var floor = new Plane(Vector3.up, _builder.Current.Room.transform.position);
+        float distance;
+        if (!floor.Raycast(ray, out distance) || distance > maxDistance) return false;
+        point = ray.GetPoint(distance);
+        return true;
     }
 
-    private void RemoveSelected()
+    private float Turn(Keyboard kb)
     {
-        if (_selected == null) { Say("Chưa chọn món nào."); return; }
-
-        string label = _selected.data.furnitureName;
-        if (_builder.Placer.Remove(_selected)) Say("Đã xóa: " + label);
-        Select(null);
+        if (kb.qKey.wasPressedThisFrame) return -rotateStep;
+        if (kb.eKey.wasPressedThisFrame) return rotateStep;
+        return 0f;
     }
 
-    // Bước 8B: thêm món vào Slot trống đúng loại. Đặt tự do sẽ có ở bước 8C.
-    private void Add(FurnitureCategory category)
+    private static bool RemovePressed(Keyboard kb)
     {
-        var report = new RoomBuildReport();
-        var pf = _builder.Placer.PlaceRequest(new FurnitureRequest { category = category }, report);
-
-        if (pf != null) { Select(pf); Say("Đã thêm: " + pf.data.furnitureName); }
-        else Say("Không thêm được " + category + ": " + report.entries[0].note);
+        return kb.deleteKey.wasPressedThisFrame || kb.xKey.wasPressedThisFrame;
     }
+
+    private void RemoveSelected(string prefix)
+    {
+        string label = Label(_selected);
+        if (Placer.Remove(_selected)) Say(prefix + label);
+        Deselect();
+    }
+
+    // Thử lần lượt các món cùng loại, dừng ở món đầu tiên vừa chỗ
+    private void ReplaceSelected()
+    {
+        var options = Placer.AlternativesOf(_selected);
+        if (options.Count == 0) { Say("Catalog không có món khác cùng loại."); return; }
+
+        string reason = "";
+        foreach (var data in options)
+        {
+            PlacedFurniture replaced;
+            var v = Placer.Replace(_selected, data, out replaced);
+            if (v.ok)
+            {
+                Say("Đã thay: " + Label(_selected) + " -> " + data.furnitureName);
+                _selected = replaced;
+                return;
+            }
+            reason = "'" + data.furnitureName + "': " + v.reason;
+        }
+        Say("Không thay được, giữ món cũ. " + reason);
+    }
+
+    private void Deselect()
+    {
+        _selected = null;
+        _mode = Mode.Idle;
+        _box.Hide();
+    }
+
+    private void DrawBox()
+    {
+        if (_selected == null) { _box.Hide(); return; }
+        bool holding = _mode == Mode.Carrying || (_mode == Mode.Dragging && _dragStarted);
+        _box.Show(_selected.box, !holding ? selectedColor : _state.ok ? validColor : invalidColor);
+    }
+
+    private static string Label(PlacedFurniture pf) { return pf.data.furnitureName; }
 
     private void Say(string text)
     {
@@ -96,8 +275,9 @@ public class DesktopInteraction : MonoBehaviour
 
     private void OnGUI()
     {
-        string current = _selected != null ? "Đang chọn: " + _selected.data.furnitureName : "Chưa chọn món nào";
-        GUI.Box(new Rect(10, 10, 430, 110), "");
-        GUI.Label(new Rect(20, 15, 415, 100), Help + "\n\n" + current + "\n" + _message);
+        string current = _selected == null ? "Chưa chọn món nào" : "Đang chọn: " + Label(_selected);
+        if (_selected != null && _mode != Mode.Idle && !_state.ok) current += "   [!] " + _state.reason;
+        GUI.Box(new Rect(10, 10, 480, 110), "");
+        GUI.Label(new Rect(20, 15, 465, 100), Help + "\n\n" + current + "\n" + _message);
     }
 }

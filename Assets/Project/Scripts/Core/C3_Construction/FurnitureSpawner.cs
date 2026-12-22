@@ -6,7 +6,10 @@ public class PlacedFurniture : MonoBehaviour
     public FurnitureData data;
     public FurnitureSlot slot;
     public MatchTier tier;
-    public OrientedBox box; // hộp bao lúc đặt (thế giới)
+    public OrientedBox box; // hộp bao hiện tại (thế giới)
+
+    // Tâm đáy của món đồ, tức điểm chạm sàn
+    public Vector3 FloorPosition { get { return box.center - Vector3.up * box.halfExtents.y; } }
 }
 
 // ============================================================
@@ -41,6 +44,18 @@ public static class FurnitureSpawner
             rotation = rotation
         };
         return pf;
+    }
+
+    // Dời món đã sinh ra: đưa tâm đáy tới 'position' và cập nhật hộp bao. Không kiểm tra gì.
+    public static void MoveTo(PlacedFurniture pf, Vector3 position, Quaternion rotation)
+    {
+        var t = pf.transform;
+        // Khoảng lệch giữa pivot của prefab và tâm hộp bao, tính theo hướng của món đồ
+        Vector3 pivotOffset = Quaternion.Inverse(pf.box.rotation) * (t.position - pf.box.center);
+
+        pf.box.rotation = rotation;
+        pf.box.center = position + Vector3.up * pf.box.halfExtents.y;
+        t.SetPositionAndRotation(pf.box.center + rotation * pivotOffset, rotation);
     }
 
     // Huỷ ngay món bị loại. Tắt trước khi Destroy vì Destroy chỉ có hiệu lực cuối frame,

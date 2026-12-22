@@ -17,6 +17,14 @@ public class DesktopCamera : MonoBehaviour
 
     private float _yaw;
     private float _pitch;
+    private float _floorY;
+    private RoomBuilder _builder;
+
+    private void OnEnable()
+    {
+        _builder = FindFirstObjectByType<RoomBuilder>();
+        if (_builder != null) _builder.RoomBuilt += MoveToSpawn;
+    }
 
     private void Start()
     {
@@ -34,7 +42,18 @@ public class DesktopCamera : MonoBehaviour
 
     private void OnDisable()
     {
+        if (_builder != null) _builder.RoomBuilt -= MoveToSpawn;
         Cursor.lockState = CursorLockMode.None;
+    }
+
+    // Dựng phòng xong thì đứng vào PlayerSpawn của phòng đó
+    private void MoveToSpawn(RoomContext room)
+    {
+        if (room.SpawnPoint == null) return;
+        _floorY = room.SpawnPoint.position.y;
+        _yaw = room.SpawnPoint.eulerAngles.y;
+        _pitch = 0f;
+        transform.SetPositionAndRotation(room.SpawnPoint.position + Vector3.up * eyeHeight, Quaternion.Euler(0f, _yaw, 0f));
     }
 
     private void Look()
@@ -66,7 +85,7 @@ public class DesktopCamera : MonoBehaviour
 
         float speed = kb.leftShiftKey.isPressed ? runSpeed : walkSpeed;
         var pos = transform.position + Quaternion.Euler(0f, _yaw, 0f) * dir.normalized * speed * Time.deltaTime;
-        pos.y = eyeHeight;
+        pos.y = _floorY + eyeHeight;
         transform.position = pos;
     }
 }
