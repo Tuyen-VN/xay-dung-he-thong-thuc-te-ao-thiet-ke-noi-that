@@ -4,44 +4,30 @@ using UnityEngine.InputSystem;
 
 // ============================================================
 // CORE 5 (máy tính): hỏi người dùng có chấp nhận thay đổi đang xem trước hay không.
-// Dự án chỉ dùng Input System mới nên GUI.Button không nhận chuột, nút được tự kiểm tra vị trí bấm.
 // ============================================================
 public class DesktopConfirmPanel : MonoBehaviour
 {
-    private const float Top = 130f;
-    private const float LineHeight = 15f;
-
-    // Co theo chiều cao màn hình, để hai nút luôn nằm trong cửa sổ Game nhỏ
-    private static float Height { get { return Mathf.Clamp(Screen.height - Top - 10f, 130f, 230f); } }
-    private static Rect AcceptButton { get { return new Rect(25, Top + Height - 40f, 215, 32); } }
-    private static Rect RejectButton { get { return new Rect(255, Top + Height - 40f, 215, 32); } }
-
     private static readonly Color NewColor = new Color(0.3f, 1f, 0.4f);
     private static readonly Color MovedColor = new Color(1f, 0.8f, 0.1f);
 
     private readonly List<SelectionBox> _boxes = new List<SelectionBox>();
     private ChangeProposal _shown;
+    private bool? _answer; // nút vừa bấm
 
     // Trả về true: chấp nhận, false: từ chối, null: chưa chọn
-    public bool? HandleInput(ChangeProposal proposal, Mouse mouse, Keyboard kb)
+    public bool? HandleInput(ChangeProposal proposal, Keyboard kb)
     {
         if (_shown != proposal) Show(proposal);
 
         if (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame) return Close(true);
         if (kb.escapeKey.wasPressedThisFrame) return Close(false);
-        if (!mouse.leftButton.wasPressedThisFrame) return null;
-
-        // Chuột tính từ góc dưới, giao diện tính từ góc trên
-        var p = mouse.position.ReadValue();
-        p.y = Screen.height - p.y;
-        if (AcceptButton.Contains(p)) return Close(true);
-        if (RejectButton.Contains(p)) return Close(false);
-        return null;
+        return _answer.HasValue ? Close(_answer.Value) : (bool?)null;
     }
 
     private bool Close(bool accepted)
     {
         _shown = null;
+        _answer = null;
         foreach (var box in _boxes) box.Hide();
         return accepted;
     }
@@ -49,6 +35,7 @@ public class DesktopConfirmPanel : MonoBehaviour
     private void Show(ChangeProposal proposal)
     {
         _shown = proposal;
+        _answer = null;
         int i = 0;
         foreach (var pf in proposal.newItems) BoxAt(i++).Show(pf.box, NewColor);
         foreach (var pf in proposal.movedItems) BoxAt(i++).Show(pf.box, MovedColor);
@@ -61,19 +48,26 @@ public class DesktopConfirmPanel : MonoBehaviour
         return _boxes[i];
     }
 
-    private void OnGUI()
+    // Nằm bên phải, không phủ tối, để người dùng còn nhìn thấy phòng đang xem trước
+    public void Draw(DesktopUi ui)
     {
         if (_shown == null) return;
-        GUI.Box(new Rect(10, Top, 480, Height), "");
+
+        const float w = 400f;
+        float h = Mathf.Min(360f, ui.Height - 140f);
+        var r = new Rect(ui.Width - w - 8f, 72f, w, h);
+        ui.Panel(r);
+        ui.Label(new Rect(r.x + 20f, r.y + 12f, w - 40f, 30f), "Cần dời đồ để đổi món", 19, DesktopUi.TextColor, TextAnchor.MiddleLeft, true);
+        ui.Label(new Rect(r.x + 20f, r.y + 42f, w - 40f, 22f), "Khung xanh: món mới.  Khung vàng: món bị dời.", 14, DesktopUi.SoftTextColor);
 
         // Nhiều dòng quá thì cắt bớt, danh sách đủ nằm trong Console
-        int room = Mathf.Max(1, (int)((Height - 50f) / LineHeight) - 2);
+        int room = Mathf.Max(1, (int)((h - 134f) / 22f));
         var lines = _shown.lines;
         string text = lines.Count <= room ? string.Join("\n", lines)
             : string.Join("\n", lines.GetRange(0, room - 1)) + "\n... và " + (lines.Count - room + 1) + " thay đổi khác";
-        GUI.Label(new Rect(20, Top + 4f, 465, Height - 46f),
-            "XEM TRƯỚC: CẦN DỜI ĐỒ ĐỂ ĐỔI MÓN\nKhung xanh: món mới   Khung vàng: món bị dời\n" + text);
-        GUI.Box(AcceptButton, "Chấp nhận (Enter)");
-        GUI.Box(RejectButton, "Từ chối (Esc)");
+        ui.Label(new Rect(r.x + 20f, r.y + 72f, w - 40f, h - 130f), text, 16, DesktopUi.TextColor);
+
+        ui.Button(new Rect(r.x + 20f, r.y + h - 54f, 176f, 40f), "Chấp nhận (Enter)", () => _answer = true, DesktopUi.AccentColor);
+        ui.Button(new Rect(r.x + 204f, r.y + h - 54f, 176f, 40f), "Từ chối (Esc)", () => _answer = false);
     }
 }

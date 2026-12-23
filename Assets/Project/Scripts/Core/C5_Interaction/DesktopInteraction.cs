@@ -28,16 +28,14 @@ public class DesktopInteraction : MonoBehaviour
 
     private const float DragThreshold = 5f; // pixel: bấm chọn mà tay hơi rung thì chưa tính là kéo
 
-    private const string Help =
-        "WASD: đi   Shift: đi nhanh   Giữ chuột phải: nhìn quanh\n" +
-        "Chuột trái: chọn món, giữ để kéo; bấm sàn trống để đánh dấu chỗ\n" +
-        "Q / E: xoay   R: thay   X: xóa   Esc: hủy" +
-        "   Tab: chọn món (nhanh: 1 - 4)\n" +
-        "N: phòng trống   F5: lưu mới   F9: đã lưu   U: hoàn tác\n" +
-        "T: AI dựng phòng mới   G: AI sửa phòng này";
+    private const string NewRoomTitle = "Bạn muốn căn phòng như thế nào?";
+    private const string EditTitle = "Bạn muốn sửa gì trong phòng này?";
 
-    private const string NewRoomTitle = "MÔ TẢ CĂN PHÒNG BẠN MUỐN\nVí dụ: phòng ngủ hiện đại có giường, tủ, bàn và ghế";
-    private const string EditTitle = "BẠN MUỐN SỬA GÌ TRONG PHÒNG NÀY?\nVí dụ: đặt cái ghế ở đây, dời cái này sang trái nửa mét, xoay tủ 90 độ";
+    private static readonly List<string> NewRoomExamples = new List<string>
+    {
+        "Phòng ngủ có giường, tủ, bàn và ghế", "Phòng ngủ chỉ cần giường và tủ",
+        "Phòng ngủ kiểu cổ điển", "Tạo một căn phòng trống"
+    };
 
     private RoomBuilder _builder;
     private DesignSession _session;
@@ -46,11 +44,14 @@ public class DesktopInteraction : MonoBehaviour
     private DesktopPromptPanel _prompt;
     private DesktopConfirmPanel _confirm;
     private AiDesignController _ai;
+    private DesktopUi _ui;
+    private DesktopHud _hud;
     private SelectionBox _box;
     private FloorMarker _marker;
     private PlacedFurniture _selected;
     private Mode _mode = Mode.Idle;
     private string _message = "";
+    private float _buttonTurn;   // góc xoay từ nút bấm, dùng chung đường xử lý với phím Q, E
 
     // Trạng thái khi đang cầm một món
     private Vector3 _startPosition;
@@ -66,7 +67,44 @@ public class DesktopInteraction : MonoBehaviour
     private bool _editing;       // ô nhập đang mở để sửa phòng (G), không phải dựng mới (T)
 
     // Đang gõ chữ: camera và các phím tắt phải đứng yên
-    public bool IsTyping { get { return _prompt != null && _prompt.IsOpen; } }
+    public bool IsTyping { get { return (_prompt != null && _prompt.IsOpen) || (_hud != null && _hud.HomeOpen); } }
+
+    // ------------------------------------------------------------ DesktopHud đọc và gọi
+    public bool HasRoom { get { return _builder.Current != null; } }
+    public bool IsBusy { get { return _ai.IsBusy; } }
+    public bool IsDeciding { get { return _session.Proposal != null; } }
+    public bool IsHolding { get { return _mode == Mode.Carrying; } }
+    public bool HasMark { get { return _marker.HasPoint; } }
+    public bool CanUndo { get { return _session.CanUndo; } }
+    public string Message { get { return _message; } }
+    public string SelectedName { get { return _selected != null ? Label(_selected) : null; } }
+    public string Problem { get { return _selected != null && _mode != Mode.Idle && !_state.ok ? _state.reason : ""; } }
+
+    public void OpenAiNew() { Deselect(); OpenPrompt(false); }
+    public void OpenAiEdit() { OpenPrompt(true); } // giữ món đang chọn để nói "cái này"
+    public void OpenSaved() { Deselect(); _menu.Open(_session); }
+    public void Save() { Say(_session.SaveNew()); }
+    public void Undo() { Deselect(); Say(_session.Undo()); }
+    public void Rotate(int direction) { _buttonTurn = direction * rotateStep; }
+    public void DeleteSelected() { RemoveSelected("Đã xóa: "); }
+    public void CancelHolding() { RemoveSelected("Đã hủy: "); }
+    public void ClearSelection() { Deselect(); }
+    public void ClearMark() { _marker.Hide(); Say("Đã bỏ điểm đánh dấu."); }
+    public void CancelAi() { _ai.Cancel(); Say("Đã hủy yêu cầu AI."); }
+
+    public void Quit()
+    {
+        if (Application.isEditor) Say("Nút Thoát chỉ có tác dụng trong bản đã đóng gói. Trong Unity hãy bấm lại nút Play.");
+        else Application.Quit();
+    }
+
+    public void DrawDialogs(DesktopUi ui)
+    {
+        _confirm.Draw(ui);
+        _menu.Draw(ui);
+        _list.Draw(ui);
+        _prompt.Draw(ui);
+    }
 
     private Camera Cam { get { return viewCamera != null ? viewCamera : Camera.main; } }
     private FurniturePlacer Placer { get { return _builder.Placer; } }
@@ -80,6 +118,9 @@ public class DesktopInteraction : MonoBehaviour
         _prompt = GetOrAdd<DesktopPromptPanel>();
         _confirm = GetOrAdd<DesktopConfirmPanel>();
         _ai = GetOrAdd<AiDesignController>();
+        _ui = GetOrAdd<DesktopUi>();
+        _hud = GetOrAdd<DesktopHud>();
+        _hud.Setup(this, _ui);
         _box = SelectionBox.Create();
         _marker = FloorMarker.Create();
         _builder.RoomBuilt += OnRoomBuilt;
@@ -88,7 +129,11 @@ public class DesktopInteraction : MonoBehaviour
     private void OnDestroy() { if (_builder != null) _builder.RoomBuilt -= OnRoomBuilt; }
 
     // Sang phòng khác thì điểm đánh dấu cũ không còn ý nghĩa
-    private void OnRoomBuilt(RoomContext room) { _marker.Hide(); }
+    private void OnRoomBuilt(RoomContext room)
+    {
+        _marker.Hide();
+        _hud.CloseHome();
+    }
 
     private T GetOrAdd<T>() where T : Component
     {
@@ -105,17 +150,21 @@ public class DesktopInteraction : MonoBehaviour
         var kb = Keyboard.current;
         if (mouse == null || kb == null) return;
 
+        // Bấm trúng giao diện thì không tính là bấm vào phòng
+        var pointer = mouse.position.ReadValue();
+        if (mouse.leftButton.wasPressedThisFrame && _mode != Mode.Dragging && _ui.Click(pointer)) return;
+
         // Đang chờ người dùng chấp nhận hay từ chối: chỉ cho đi lại và trả lời
         if (_session.Proposal != null)
         {
             Deselect();
-            bool? accepted = _confirm.HandleInput(_session.Proposal, mouse, kb);
+            bool? accepted = _confirm.HandleInput(_session.Proposal, kb);
             if (accepted.HasValue) Say(_session.Decide(accepted.Value));
             return;
         }
 
         // Đang mở danh sách thì các phím thuộc về danh sách
-        if (_menu.IsOpen)
+        if (_menu.IsOpen || _menu.HasMessage)
         {
             string message = _menu.HandleKeys(kb);
             if (message != null) Say(message);
@@ -133,16 +182,21 @@ public class DesktopInteraction : MonoBehaviour
         // Chờ AI thì vẫn đi lại được nhưng không sửa phòng, để lệnh của AI khớp với phòng lúc gửi
         if (_ai.IsBusy)
         {
-            if (kb.escapeKey.wasPressedThisFrame) { _ai.Cancel(); Say("Đã hủy yêu cầu AI."); }
+            if (kb.escapeKey.wasPressedThisFrame) CancelAi();
             return;
         }
 
         // Các phím này dùng được cả khi chưa có phòng nào
         if (_mode == Mode.Idle)
         {
-            if (kb.tKey.wasPressedThisFrame) { Deselect(); OpenPrompt(false); return; }
+            if (kb.tKey.wasPressedThisFrame) { OpenAiNew(); return; }
             if (kb.nKey.wasPressedThisFrame) { OpenRoomList(); return; }
-            if (kb.f9Key.wasPressedThisFrame) { Deselect(); _menu.Open(_session); return; }
+            if (kb.f9Key.wasPressedThisFrame) { OpenSaved(); return; }
+        }
+        if (_hud.HomeOpen)
+        {
+            if (HasRoom && kb.escapeKey.wasPressedThisFrame) _hud.CloseHome();
+            return;
         }
         if (Placer == null || Cam == null) return;
 
@@ -177,21 +231,21 @@ public class DesktopInteraction : MonoBehaviour
         if (kb.digit3Key.wasPressedThisFrame) { BeginCarry(FurnitureCategory.Desk); return; }
         if (kb.digit4Key.wasPressedThisFrame) { BeginCarry(FurnitureCategory.Chair); return; }
 
-        if (kb.gKey.wasPressedThisFrame) { OpenPrompt(true); return; } // giữ món đang chọn để nói "cái này"
-        if (kb.uKey.wasPressedThisFrame) { Deselect(); Say(_session.Undo()); return; }
+        if (kb.gKey.wasPressedThisFrame) { OpenAiEdit(); return; }
+        if (kb.uKey.wasPressedThisFrame) { Undo(); return; }
 
         // Chỉ lưu, tải khi không cầm món nào, để không lưu nhầm vị trí đang kéo dở
-        if (kb.f5Key.wasPressedThisFrame) { Say(_session.SaveNew()); return; }
+        if (kb.f5Key.wasPressedThisFrame) { Save(); return; }
         if (kb.tabKey.wasPressedThisFrame) { OpenFurnitureList(); return; }
 
         if (_selected == null)
         {
-            if (_marker.HasPoint && kb.escapeKey.wasPressedThisFrame) { _marker.Hide(); Say("Đã bỏ điểm đánh dấu."); }
+            if (_marker.HasPoint && kb.escapeKey.wasPressedThisFrame) ClearMark();
             return;
         }
 
         if (kb.escapeKey.wasPressedThisFrame) { Deselect(); return; }
-        if (RemovePressed(kb)) { RemoveSelected("Đã xóa: "); return; }
+        if (RemovePressed(kb)) { DeleteSelected(); return; }
         if (kb.rKey.wasPressedThisFrame) { ReplaceSelected(); return; }
 
         float turn = Turn(kb);
@@ -275,7 +329,7 @@ public class DesktopInteraction : MonoBehaviour
     {
         if (kb.escapeKey.wasPressedThisFrame || RemovePressed(kb))
         {
-            RemoveSelected("Đã hủy: ");
+            CancelHolding();
             return;
         }
 
@@ -316,8 +370,8 @@ public class DesktopInteraction : MonoBehaviour
         if (!PlacementValidator.CheckInsideFloor(spot, floor).ok) return false;
 
         _marker.Show(point);
-        Say(_selected == null ? "Đã đánh dấu chỗ này. Bấm G rồi nói, ví dụ: đặt cái ghế ở đây."
-                              : "Đã đánh dấu chỗ này. Bấm G rồi nói, ví dụ: dời cái này ra đây.");
+        Say(_selected == null ? "Đã đánh dấu chỗ này. Bấm AI sửa phòng (G) rồi nói, ví dụ: đặt cái ghế ở đây."
+                              : "Đã đánh dấu chỗ này. Bấm AI sửa phòng (G) rồi nói, ví dụ: dời cái này ra đây.");
         return true;
     }
 
@@ -325,32 +379,44 @@ public class DesktopInteraction : MonoBehaviour
     {
         _editing = editing;
         bool answering = editing && !string.IsNullOrEmpty(_ai.PendingQuestion);
-        _prompt.Open(answering ? "AI HỎI: " + _ai.PendingQuestion : editing ? EditTitle : NewRoomTitle,
-                     _ai.LastFailed && _lastEditing == editing ? _lastText : "");
+        _prompt.Open(answering ? "AI hỏi: " + _ai.PendingQuestion : editing ? EditTitle : NewRoomTitle,
+                     _ai.LastFailed && _lastEditing == editing ? _lastText : "", editing ? EditExamples() : NewRoomExamples);
+    }
+
+    // Gợi ý theo những gì người dùng đang chỉ vào
+    private List<string> EditExamples()
+    {
+        if (_selected != null)
+            return _marker.HasPoint
+                ? new List<string> { "Dời cái này ra đây", "Xoay cái này 45 độ", "Đổi cái này sang mẫu khác", "Đặt cái ghế ở đây" }
+                : new List<string> { "Dời cái này ra góc phòng", "Xoay cái này 45 độ", "Đổi cái này sang mẫu khác", "Đặt cái ghế cạnh cái này" };
+        return _marker.HasPoint
+            ? new List<string> { "Đặt cái ghế ở đây", "Đặt cái tủ ở đây", "Thêm một bộ bàn ghế ở đây", "Đặt cái giường ở đây" }
+            : new List<string> { "Thêm một bộ bàn ghế ở góc phòng", "Đổi giường sang kiểu cổ điển", "Xoay tủ 90 độ", "Xóa hết ghế" };
     }
 
     // ------------------------------------------------------------ Bảng chọn (luồng Manual)
-    private void OpenRoomList()
+    public void OpenRoomList()
     {
         Deselect();
         var rooms = _builder.catalog.rooms.Where(r => r != null && r.roomPrefab != null).ToList();
-        _list.Open("CHỌN LOẠI PHÒNG TRỐNG (bấm U nếu muốn quay lại phòng cũ)",
+        _list.Open("Chọn loại phòng",
             rooms.Select(r => r.roomName).ToList(),
             i =>
             {
                 var before = _session.Snapshot();
                 var report = _builder.BuildEmpty(rooms[i]);
                 if (!report.HasError) _session.Remember(before);
-                Say(report.HasError ? report.error : "Phòng trống đã sẵn sàng. Bấm Tab để chọn món.");
+                Say(report.HasError ? report.error : "Phòng trống đã sẵn sàng. Bấm Thêm đồ (Tab) hoặc AI sửa phòng (G).");
             });
     }
 
-    private void OpenFurnitureList()
+    public void OpenFurnitureList()
     {
         Deselect();
         List<FurnitureData> items = _builder.catalog.furniture
             .Where(f => f != null && f.furniturePrefab != null).ToList();
-        _list.Open("CHỌN NỘI THẤT (rộng x sâu x cao, mét)",
+        _list.Open("Chọn nội thất (rộng x sâu x cao, mét)",
             items.Select(f => f.furnitureName + "   " + f.width.ToString("0.00") + " x " + f.depth.ToString("0.00")
                               + " x " + f.height.ToString("0.00")).ToList(),
             i => BeginCarry(items[i]));
@@ -363,7 +429,9 @@ public class DesktopInteraction : MonoBehaviour
 
         Vector3 p;
         // Đang giữ chuột phải để nhìn quanh thì con trỏ bị khóa, món đứng yên
-        bool hasPoint = FloorPoint(mouse.position.ReadValue(), out p) && !mouse.rightButton.isPressed;
+        // Chuột đang ở trên nút thì món cũng đứng yên
+        bool hasPoint = FloorPoint(mouse.position.ReadValue(), out p) && !mouse.rightButton.isPressed
+                        && (_mode != Mode.Carrying || !_ui.IsOver(mouse.position.ReadValue()));
         var target = hasPoint ? p + _grabOffset : _selected.FloorPosition;
         _state = Placer.Preview(_selected, target, _rotation);
     }
@@ -390,6 +458,12 @@ public class DesktopInteraction : MonoBehaviour
 
     private float Turn(Keyboard kb)
     {
+        if (_buttonTurn != 0f)
+        {
+            float turn = _buttonTurn;
+            _buttonTurn = 0f;
+            return turn;
+        }
         if (kb.qKey.wasPressedThisFrame) return -rotateStep;
         if (kb.eKey.wasPressedThisFrame) return rotateStep;
         return 0f;
@@ -414,7 +488,7 @@ public class DesktopInteraction : MonoBehaviour
     }
 
     // Thử lần lượt các món cùng loại, dừng ở món đầu tiên vừa chỗ
-    private void ReplaceSelected()
+    public void ReplaceSelected()
     {
         var options = Placer.AlternativesOf(_selected);
         if (options.Count == 0) { Say("Catalog không có món khác cùng loại."); return; }
@@ -466,14 +540,5 @@ public class DesktopInteraction : MonoBehaviour
     {
         _message = text;
         Debug.Log("[Desktop] " + text);
-    }
-
-    private void OnGUI()
-    {
-        string current = _selected == null ? "Chưa chọn món nào" : "Đang chọn: " + Label(_selected);
-        if (_selected != null && _mode != Mode.Idle && !_state.ok) current += "   [!] " + _state.reason;
-        if (_marker.HasPoint) current += "   |   Đã đánh dấu một chỗ trên sàn";
-        GUI.Box(new Rect(10, 10, 480, 120), "");
-        GUI.Label(new Rect(20, 11, 465, 118), Help + "\n" + current + "\n" + _message);
     }
 }

@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Text;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -10,8 +9,6 @@ using UnityEngine.InputSystem;
 // ============================================================
 public class DesktopListMenu : MonoBehaviour
 {
-    private const int VisibleRows = 9;
-
     public bool IsOpen { get; private set; }
 
     private string _title;
@@ -28,6 +25,9 @@ public class DesktopListMenu : MonoBehaviour
         IsOpen = true;
     }
 
+    // Tính theo cửa sổ: mỗi dòng cao 44, chừa chỗ cho tiêu đề và hàng nút
+    public static int VisibleRows(DesktopUi ui) { return Mathf.Max(2, (int)((Mathf.Min(ui.Height - 40f, 600f) - 126f) / 44f)); }
+
     public void HandleKeys(Keyboard kb)
     {
         if (kb.escapeKey.wasPressedThisFrame) { IsOpen = false; return; }
@@ -37,25 +37,42 @@ public class DesktopListMenu : MonoBehaviour
         if (kb.upArrowKey.wasPressedThisFrame) _index = Mathf.Max(_index - 1, 0);
 
         if (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame)
-        {
-            IsOpen = false; // đóng trước, vì hành động có thể mở bảng khác
-            _onChoose(_index);
-        }
+            Choose(_index);
     }
 
-    private void OnGUI()
+    private void Choose(int index)
+    {
+        IsOpen = false; // đóng trước, vì hành động có thể mở bảng khác
+        _onChoose(index);
+    }
+
+    public void Draw(DesktopUi ui)
     {
         if (!IsOpen) return;
+        ui.Dim(0.55f);
 
-        var sb = new StringBuilder(_title + "\n");
-        sb.AppendLine("Lên / Xuống: chọn   Enter: đồng ý   Esc: đóng\n");
-        if (_rows.Count == 0) sb.AppendLine("Danh sách trống.");
+        int visible = VisibleRows(ui);
+        float w = Mathf.Min(680f, ui.Width - 32f), h = 126f + visible * 44f;
+        var r = new Rect((ui.Width - w) * 0.5f, (ui.Height - h) * 0.5f, w, h);
+        ui.Panel(r);
+        ui.Label(new Rect(r.x + 24f, r.y + 12f, w - 48f, 40f), _title, 19, DesktopUi.TextColor, TextAnchor.MiddleLeft, true);
+        if (_rows.Count == 0) ui.Label(new Rect(r.x + 24f, r.y + 64f, w - 48f, 30f), "Danh sách trống.", 16, DesktopUi.SoftTextColor);
 
-        int first = Mathf.Clamp(_index - VisibleRows / 2, 0, Mathf.Max(0, _rows.Count - VisibleRows));
-        for (int i = first; i < _rows.Count && i < first + VisibleRows; i++)
-            sb.AppendLine((i == _index ? ">  " : "    ") + _rows[i]);
+        int first = Mathf.Clamp(_index - visible / 2, 0, Mathf.Max(0, _rows.Count - visible));
+        for (int i = first; i < _rows.Count && i < first + visible; i++)
+        {
+            int index = i;
+            ui.Button(new Rect(r.x + 24f, r.y + 58f + (i - first) * 44f, w - 48f, 38f), _rows[i], () => Choose(index),
+                      i == _index ? new Color(0.29f, 0.38f, 0.48f, 1f) : (Color?)null, 15);
+        }
 
-        GUI.Box(new Rect(10, 130, 480, 230), "");
-        GUI.Label(new Rect(20, 135, 465, 220), sb.ToString());
+        float y = r.y + h - 54f;
+        if (_rows.Count > visible)
+        {
+            ui.Button(new Rect(r.x + 24f, y, 90f, 40f), "Lên", _index > 0 ? () => _index = Mathf.Max(0, _index - visible) : (Action)null);
+            ui.Button(new Rect(r.x + 122f, y, 90f, 40f), "Xuống",
+                      _index < _rows.Count - 1 ? () => _index = Mathf.Min(_rows.Count - 1, _index + visible) : (Action)null);
+        }
+        ui.Button(new Rect(r.x + w - 154f, y, 130f, 40f), "Đóng (Esc)", () => IsOpen = false);
     }
 }

@@ -131,7 +131,10 @@ public class AiDesignController : MonoBehaviour
         if (design.emptyRoom) return "AI đã tạo phòng trống. Bấm G để nhờ AI thêm đồ, hoặc Tab để tự chọn.";
 
         string text = "AI đã dựng phòng: " + report.OkCount() + "/" + report.entries.Count + " món.";
-        return report.FailCount() > 0 || report.warnings.Count > 0 ? text + " Xem Console để biết chi tiết." : text;
+        // Nêu luôn lý do đầu tiên, vì bản đóng gói không có Console để xem
+        foreach (var e in report.entries)
+            if (!e.success) return text + " " + e.category + ": " + e.note;
+        return design.warnings.Count > 0 ? text + " " + design.warnings[0] : text;
     }
 
     private void AddNote(List<string> notes, FurnitureRequest request)

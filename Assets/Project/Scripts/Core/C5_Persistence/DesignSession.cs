@@ -33,6 +33,8 @@ public class DesignSession : MonoBehaviour
         if (_undo.Count > MaxUndo) _undo.RemoveAt(0);
     }
 
+    public bool CanUndo { get { return _undo.Count > 0; } }
+
     public string Undo()
     {
         if (_undo.Count == 0) return "Không còn gì để hoàn tác.";
