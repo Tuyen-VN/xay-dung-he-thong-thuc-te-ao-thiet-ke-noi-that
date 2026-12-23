@@ -94,6 +94,16 @@ public static class NearbyPlacement
         return new List<Vector3> { best };
     }
 
+    // Các độ lệch quanh một điểm, từ gần ra xa, dùng để tìm chỗ trống gần nhất
+    public static IEnumerable<Vector3> Ring(float maxShift)
+    {
+        const float RingStep = 0.05f;
+        const int Directions = 16;
+        for (float r = RingStep; r <= maxShift + 0.001f; r += RingStep)
+            for (int i = 0; i < Directions; i++)
+                yield return Quaternion.Euler(0f, i * 360f / Directions, 0f) * new Vector3(r, 0f, 0f);
+    }
+
     // Khoảng hở trên mặt sàn giữa hai món, xấp xỉ. Số âm: đang chồng lên nhau.
     public static float Gap(OrientedBox a, OrientedBox b)
     {
@@ -104,7 +114,8 @@ public static class NearbyPlacement
         return gap;
     }
 
-    private static float Reach(OrientedBox box, Vector3 axis)
+    // Bề rộng một nửa của hộp theo hướng axis
+    public static float Reach(OrientedBox box, Vector3 axis)
     {
         return box.halfExtents.x * Mathf.Abs(Vector3.Dot(box.rotation * PlusX, axis))
              + box.halfExtents.z * Mathf.Abs(Vector3.Dot(box.rotation * Forward, axis));

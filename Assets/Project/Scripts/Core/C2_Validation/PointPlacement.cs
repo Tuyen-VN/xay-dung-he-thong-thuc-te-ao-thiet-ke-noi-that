@@ -10,10 +10,9 @@ public static class PointPlacement
     private const float DeskReach = 0.8f; // ghế cách bàn dưới mức này thì quay vào bàn
     private const float WallReach = 0.6f; // món cách tường dưới mức này thì dựa lưng vào tường
 
-    // Thứ tự ưu tiên: ghế quay vào bàn, lưng dựa tường, mặt quay về phía người dùng.
-    // floor là hình chữ nhật sàn trong tọa độ của phòng.
-    public static Quaternion PreferredRotation(RoomContext room, Rect floor, PlacedFurniture item,
-                                               Vector3 point, Quaternion viewRotation)
+    // Thứ tự ưu tiên: ghế quay vào bàn, lưng dựa tường. Không gần bàn hay tường thì dùng 'otherwise'.
+    public static Quaternion PreferredRotation(RoomContext room, PlacedFurniture item,
+                                               Vector3 point, Quaternion otherwise)
     {
         var root = room.Room.transform;
         if (item.data.category == FurnitureCategory.Chair)
@@ -22,13 +21,21 @@ public static class PointPlacement
             if (desk != null) return Facing(desk, point);
         }
 
+        if (room.Floor == null) return otherwise;
+        var floor = room.FloorArea();
         var p = root.InverseTransformPoint(point);
         float yaw = 0f, nearest = p.z - floor.yMin; // tường -Z
         if (floor.yMax - p.z < nearest) { nearest = floor.yMax - p.z; yaw = 180f; }
         if (p.x - floor.xMin < nearest) { nearest = p.x - floor.xMin; yaw = 90f; }
         if (floor.xMax - p.x < nearest) { nearest = floor.xMax - p.x; yaw = 270f; }
         if (nearest <= item.box.halfExtents.z + WallReach) return root.rotation * Quaternion.Euler(0f, yaw, 0f);
+        return otherwise;
+    }
 
+    // Mặt trước quay về phía người dùng, làm tròn theo trục của phòng
+    public static Quaternion TowardViewer(RoomContext room, Quaternion viewRotation)
+    {
+        var root = room.Room.transform;
         float toViewer = Mathf.Round((viewRotation.eulerAngles.y - root.eulerAngles.y + 180f) / 90f) * 90f;
         return root.rotation * Quaternion.Euler(0f, toViewer, 0f);
     }
@@ -53,8 +60,8 @@ public static class PointPlacement
         return best;
     }
 
-    // Quay mặt vào cạnh bàn gần điểm đó nhất, luôn vuông góc với bàn
-    private static Quaternion Facing(PlacedFurniture desk, Vector3 point)
+    // Hướng quay mặt vào cạnh gần nhất của một món, luôn vuông góc với món đó
+    public static Quaternion Facing(PlacedFurniture desk, Vector3 point)
     {
         var p = Quaternion.Inverse(desk.box.rotation) * (point - desk.FloorPosition);
         float outX = Mathf.Abs(p.x) - desk.box.halfExtents.x, outZ = Mathf.Abs(p.z) - desk.box.halfExtents.z;

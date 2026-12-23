@@ -37,7 +37,7 @@ public class DesktopInteraction : MonoBehaviour
         "T: AI dựng phòng mới   G: AI sửa phòng này";
 
     private const string NewRoomTitle = "MÔ TẢ CĂN PHÒNG BẠN MUỐN\nVí dụ: phòng ngủ hiện đại có giường, tủ, bàn và ghế";
-    private const string EditTitle = "BẠN MUỐN SỬA GÌ TRONG PHÒNG NÀY?\nVí dụ: đặt cái ghế ở đây, thêm ghế cạnh bàn trống, đổi giường khác";
+    private const string EditTitle = "BẠN MUỐN SỬA GÌ TRONG PHÒNG NÀY?\nVí dụ: đặt cái ghế ở đây, dời cái này sang trái nửa mét, xoay tủ 90 độ";
 
     private RoomBuilder _builder;
     private DesignSession _session;
@@ -146,9 +146,15 @@ public class DesktopInteraction : MonoBehaviour
     {
         if (mouse.leftButton.wasPressedThisFrame)
         {
-            _selected = Pick(mouse.position.ReadValue());
-            if (_selected != null) BeginDrag(mouse.position.ReadValue());
-            else MarkFloor(mouse.position.ReadValue());
+            var point = mouse.position.ReadValue();
+            var picked = Pick(point);
+            if (picked != null)
+            {
+                _selected = picked;
+                BeginDrag(point);
+            }
+            // Đánh dấu sàn thì vẫn giữ món đang chọn, để nói được "dời cái này ra đây"
+            else if (!MarkFloor(point)) Deselect();
             return;
         }
 
@@ -280,23 +286,25 @@ public class DesktopInteraction : MonoBehaviour
     }
 
     // Bấm vào tường hay ra ngoài phòng thì không đánh dấu
-    private void MarkFloor(Vector2 screenPoint)
+    private bool MarkFloor(Vector2 screenPoint)
     {
         Vector3 point;
-        if (!FloorPoint(screenPoint, out point)) return;
+        if (!FloorPoint(screenPoint, out point)) return false;
 
         RaycastHit hit;
         var ray = Cam.ScreenPointToRay(screenPoint);
         float distance = (point - ray.origin).magnitude;
         var floor = _builder.Current.Floor;
         if (Physics.Raycast(ray, out hit, maxDistance) && hit.distance < distance - 0.05f
-            && (floor == null || !hit.collider.transform.IsChildOf(floor.transform))) return;
+            && (floor == null || !hit.collider.transform.IsChildOf(floor.transform))) return false;
 
         var spot = new OrientedBox { center = point, rotation = Quaternion.identity };
-        if (!PlacementValidator.CheckInsideFloor(spot, floor).ok) return;
+        if (!PlacementValidator.CheckInsideFloor(spot, floor).ok) return false;
 
         _marker.Show(point);
-        Say("Đã đánh dấu chỗ này. Bấm G rồi nói, ví dụ: đặt cái ghế ở đây.");
+        Say(_selected == null ? "Đã đánh dấu chỗ này. Bấm G rồi nói, ví dụ: đặt cái ghế ở đây."
+                              : "Đã đánh dấu chỗ này. Bấm G rồi nói, ví dụ: dời cái này ra đây.");
+        return true;
     }
 
     private void OpenPrompt(bool editing)

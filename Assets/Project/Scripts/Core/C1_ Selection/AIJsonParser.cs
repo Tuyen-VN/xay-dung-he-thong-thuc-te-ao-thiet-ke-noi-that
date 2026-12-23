@@ -6,13 +6,14 @@ using UnityEngine;
 
 public class DesignRequest
 {
+    public bool emptyRoom; // người dùng chỉ muốn phòng trống
     public List<string> roomTags = new List<string>();
     public List<FurnitureRequest> furniture = new List<FurnitureRequest>();
     public List<string> warnings = new List<string>();
 }
 
 // ---- DTO thô khớp với JSON (JsonUtility không đọc được enum dạng chữ nên dùng string) ----
-[Serializable] public class AiDesignDto { public AiRoomDto room; public List<AiFurnitureDto> furniture; public List<string> unsupported; }
+[Serializable] public class AiDesignDto { public bool emptyRoom; public AiRoomDto room; public List<AiFurnitureDto> furniture; public List<string> unsupported; }
 [Serializable] public class AiRoomDto { public List<string> tags; }
 [Serializable]
 public class AiFurnitureDto
@@ -45,6 +46,7 @@ public static class AIJsonParser
 
         if (dto.furniture == null || dto.furniture.Count == 0)
         {
+            if (dto.emptyRoom) { result.emptyRoom = true; return true; }
             error = ("Không nhận ra món nội thất nào trong yêu cầu. " + unsupported).Trim();
             return false;
         }

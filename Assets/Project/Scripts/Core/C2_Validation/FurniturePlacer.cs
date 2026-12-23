@@ -257,8 +257,8 @@ public class FurniturePlacer
         foreach (var m in matches)
         {
             added = BeginNew(m.data, point, _room.Room.transform.rotation);
-            var rotation = _room.Floor == null ? _room.Room.transform.rotation
-                : PointPlacement.PreferredRotation(_room, FloorArea(), added, point, viewRotation);
+            var rotation = PointPlacement.PreferredRotation(_room, added, point,
+                                                            PointPlacement.TowardViewer(_room, viewRotation));
 
             // Thử hướng hợp lý nhất trước, rồi tới hướng xoay ngang
             for (int turn = 0; turn < 2; turn++)
@@ -280,6 +280,27 @@ public class FurniturePlacer
         return false;
     }
 
+    // Cách chọn chỗ cho món mới. Trả về false kèm lý do nếu không đặt được.
+    public delegate bool PlaceAction(PlacedFurniture pf, out string note);
+
+    // Thêm món rồi để 'place' đưa nó tới chỗ cần đặt, ví dụ góc phòng
+    public bool AddUsing(FurnitureRequest req, PlaceAction place, out PlacedFurniture added, out string note)
+    {
+        note = "Catalog không có món loại này.";
+        foreach (var m in FurnitureSelector.Rank(_catalog.furniture, req))
+        {
+            added = BeginNew(m.data, _room.Room.transform.position, _room.Room.transform.rotation);
+            if (place(added, out note))
+            {
+                note = (m.Note + " " + note).Trim();
+                return true;
+            }
+            Remove(added);
+        }
+        added = null;
+        return false;
+    }
+
     // Tìm chỗ trống: lưng dựa tường, xa các món khác nhất. Không có thì tìm ở giữa phòng.
     private bool MoveToFreeSpot(PlacedFurniture pf)
     {
@@ -287,7 +308,7 @@ public class FurniturePlacer
         const float WallGap = 0.13f; // tường lấn vào trong mép sàn tới 12 cm
         if (_room.Floor == null) return CheckFree(pf).ok;
 
-        var area = FloorArea();
+        var area = _room.FloorArea();
         float minX = area.xMin, maxX = area.xMax, minZ = area.yMin, maxZ = area.yMax;
         float halfW = pf.box.halfExtents.x, back = pf.box.halfExtents.z + WallGap;
 
@@ -326,29 +347,13 @@ public class FurniturePlacer
         return false;
     }
 
-    // Hình chữ nhật sàn trong tọa độ của phòng: x là trục X, y là trục Z
-    private Rect FloorArea()
-    {
-        var root = _room.Room.transform;
-        var floor = _room.Floor.localBounds;
-        var a = root.InverseTransformPoint(_room.Floor.transform.TransformPoint(floor.min));
-        var b = root.InverseTransformPoint(_room.Floor.transform.TransformPoint(floor.max));
-        return Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.z, b.z), Mathf.Max(a.x, b.x), Mathf.Max(a.z, b.z));
-    }
-
     // Xê dịch món tới chỗ trống gần nhất quanh vị trí hiện tại, giữ nguyên hướng
     private bool Nudge(PlacedFurniture pf, float maxShift)
     {
-        const float Step = 0.05f;
-        const int Directions = 16;
         var start = pf.FloorPosition;
         var rotation = pf.box.rotation;
-        for (float r = Step; r <= maxShift + 0.001f; r += Step)
-            for (int i = 0; i < Directions; i++)
-            {
-                var offset = Quaternion.Euler(0f, i * 360f / Directions, 0f) * new Vector3(r, 0f, 0f);
-                if (Preview(pf, start + offset, rotation).ok) return true;
-            }
+        foreach (var offset in NearbyPlacement.Ring(maxShift))
+            if (Preview(pf, start + offset, rotation).ok) return true;
         return false;
     }
 

@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 
@@ -27,6 +27,15 @@ public class RoomContext
         var floor = children.FirstOrDefault(t => t.name == "Floor");
         if (floor != null) Floor = floor.GetComponent<Renderer>();
         SpawnPoint = children.FirstOrDefault(t => t.name == "PlayerSpawn");
+    }
+
+    // Hình chữ nhật sàn trong tọa độ của phòng: x là trục X, y là trục Z. Chỉ gọi khi Floor khác null.
+    public Rect FloorArea()
+    {
+        var root = Room.transform;
+        var a = root.InverseTransformPoint(Floor.transform.TransformPoint(Floor.localBounds.min));
+        var b = root.InverseTransformPoint(Floor.transform.TransformPoint(Floor.localBounds.max));
+        return Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.z, b.z), Mathf.Max(a.x, b.x), Mathf.Max(a.z, b.z));
     }
 
     // Đường dẫn trong Hierarchy tính từ phòng, dùng cho báo cáo. Ví dụ: Room_room_01/SlotMaker/Bed_01

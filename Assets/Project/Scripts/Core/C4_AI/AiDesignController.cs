@@ -105,6 +105,8 @@ public class AiDesignController : MonoBehaviour
         Debug.Log("[AI]\n" + report.Summary());
         if (report.HasError) return report.error;
 
+        if (design.emptyRoom) return "AI đã tạo phòng trống. Bấm G để nhờ AI thêm đồ, hoặc Tab để tự chọn.";
+
         string text = "AI đã dựng phòng: " + report.OkCount() + "/" + report.entries.Count + " món.";
         return report.FailCount() > 0 || report.warnings.Count > 0 ? text + " Xem Console để biết chi tiết." : text;
     }
@@ -121,11 +123,11 @@ public class AiDesignController : MonoBehaviour
         string error;
         if (!AiEditParser.TryParse(json, out plan, out error)) return error;
         foreach (var c in plan.commands)
-            if (!c.sameCategory) AddNote(plan.notes, c.request);
+            if (!c.sameCategory && c.action <= EditAction.Add) AddNote(plan.notes, c.request);
 
         var session = GetComponent<DesignSession>();
         var before = session != null ? session.Snapshot() : null;
-        var result = AiEditExecutor.Run(plan, index, _builder.Placer);
+        var result = AiEditExecutor.Run(plan, index, _builder.Current, _builder.Placer);
         if (result.done > 0 && session != null) session.Remember(before);
         if (result.markUsed && context.markUsed != null) context.markUsed();
 

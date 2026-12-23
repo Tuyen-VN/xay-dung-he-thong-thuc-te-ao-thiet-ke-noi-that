@@ -8,15 +8,23 @@ using UnityEngine;
 // AI chỉ nói "làm gì với món nào" (m1, m2...). Tìm món trong Catalog, chọn chỗ và kiểm tra va chạm
 // vẫn do FurniturePlacer (Core 2) quyết định.
 // ============================================================
-public enum EditAction { Remove, Replace, Add }
+public enum EditAction { Remove, Replace, Add, Move, Rotate }
+
+// Cách người dùng nói nơi đặt hoặc nơi dời tới
+public enum PlaceKind { None, Beside, Mark, Wall, Corner, Direction }
 
 public class EditCommand
 {
     public EditAction action;
-    public string target;            // mã món trong phòng, dùng cho Remove và Replace
+    public string target;            // mã món trong phòng, dùng cho mọi lệnh trừ Add
     public FurnitureRequest request; // món cần có, dùng cho Replace và Add
-    public string near;              // Add: mã món cần đặt cạnh, "last" = món vừa thêm, "mark" = điểm đánh dấu, trống = tự tìm chỗ
+    public PlaceKind place;
+    public string near;              // Beside: mã món cần đặt cạnh, "last" = món vừa thêm. Rotate: món cần quay mặt về
     public PlaceSide side;
+    public List<string> together;    // Move, Rotate: các món đi theo, ví dụ ghế của cái bàn
+    public MoveDirection? direction; // Move: hướng theo mắt người dùng
+    public float meters;
+    public float degrees;            // Rotate: dương là theo chiều kim đồng hồ
     public bool sameCategory;        // Replace mà AI không ghi loại: giữ nguyên loại của món cũ
 }
 
@@ -33,8 +41,13 @@ public class AiCommandDto
     public string action;
     public string target;
     public string category;
+    public string place;
     public string near;
     public string side;
+    public List<string> together;
+    public string direction;
+    public float meters;
+    public float degrees;
     public List<string> styles;
     public List<string> materials;
     public List<string> colors;
@@ -51,7 +64,6 @@ public static class AiEditParser
         AiEditDto dto;
         if (!AIJsonParser.TryRead(raw, out dto, out error)) return false;
 
-        if (!string.IsNullOrWhiteSpace(dto.question)) plan.notes.Add(dto.question.Trim());
         if (dto.unsupported != null && dto.unsupported.Count > 0)
             plan.notes.Add("Chưa hỗ trợ: " + string.Join(", ", dto.unsupported) + ".");
 
@@ -73,22 +85,47 @@ public static class AiEditParser
             PlaceSide side;
             if (!AIJsonParser.TryEnum(c.side, out side)) side = PlaceSide.Any;
 
+            MoveDirection direction;
+            bool hasDirection = AIJsonParser.TryEnum(c.direction, out direction);
+
+            string target = Id(c.target), near = Id(c.near);
+            if (near == target) near = "";
+
+            PlaceKind place;
+            AIJsonParser.TryEnum(c.place, out place);
+            if (near == "mark") place = PlaceKind.Mark;
+            else if (place == PlaceKind.None && action != EditAction.Rotate)
+                place = near != "" ? PlaceKind.Beside : hasDirection ? PlaceKind.Direction : PlaceKind.None;
+
             int n = action == EditAction.Add ? Mathf.Clamp(c.count, 1, MaxAdd) : 1;
             for (int i = 0; i < n; i++)
                 plan.commands.Add(new EditCommand
                 {
                     action = action,
-                    target = (c.target ?? "").Trim(),
+                    target = target,
                     request = req,
-                    near = (c.near ?? "").Trim(),
+                    place = place,
+                    near = near,
                     side = side,
+                    together = c.together ?? new List<string>(),
+                    direction = hasDirection ? direction : (MoveDirection?)null,
+                    meters = c.meters,
+                    degrees = c.degrees,
                     sameCategory = !hasCategory
                 });
         }
 
         if (plan.commands.Count > 0) return true;
+        if (!string.IsNullOrWhiteSpace(dto.question)) plan.notes.Insert(0, dto.question.Trim());
         error = plan.notes.Count > 0 ? string.Join(" ", plan.notes) : "AI không thấy có gì cần sửa trong câu này.";
         return false;
+    }
+
+    // AI đôi khi ghi "none" hoặc "null" thay cho để trống
+    private static string Id(string raw)
+    {
+        string id = (raw ?? "").Trim().ToLowerInvariant();
+        return id == "none" || id == "null" ? "" : id;
     }
 }
 
@@ -196,23 +233,27 @@ public class EditResult
 
 public static class AiEditExecutor
 {
-    // Bỏ trước, thay sau, thêm cuối: để chỗ vừa trống được dùng lại ngay.
-    public static EditResult Run(EditPlan plan, RoomIndex index, FurniturePlacer placer)
+    private const float DefaultMeters = 0.5f;
+    private const string NoMark = "chưa có điểm đánh dấu. Hãy bấm chuột trái vào một chỗ trống trên sàn trước.";
+
+    // Bỏ trước, thay sau, để chỗ vừa trống được dùng lại ngay. Thêm, dời, xoay thì theo thứ tự trong câu.
+    public static EditResult Run(EditPlan plan, RoomIndex index, RoomContext room, FurniturePlacer placer)
     {
         var result = new EditResult();
         PlacedFurniture last = null, anchor = null, atMark = null;
         FurnitureRequest previous = null;
-        foreach (var c in plan.commands.OrderBy(c => (int)c.action))
+        bool markUsed = false;
+        foreach (var c in plan.commands.OrderBy(c => Mathf.Min((int)c.action, (int)EditAction.Add)))
         {
             if (c.action == EditAction.Add)
             {
                 // "Hai cái ghế cạnh cái bàn vừa thêm": cả hai cùng dựa vào cái bàn, không dựa vào nhau
-                if (c.request != previous) anchor = c.near.ToLowerInvariant() == "last" ? last : index.Find(c.near);
+                if (c.request != previous) anchor = c.near == "last" ? last : index.Find(c.near);
                 previous = c.request;
-                bool useMark = c.near.ToLowerInvariant() == "mark";
+                bool useMark = c.place == PlaceKind.Mark;
                 // Món đầu tiên vào điểm đánh dấu, các món sau đứng cạnh nó
                 if (useMark) anchor = atMark;
-                var added = Add(c, anchor, useMark && atMark == null, index, placer, result);
+                var added = Add(c, anchor, useMark && atMark == null, index, room, placer, result);
                 if (useMark && atMark == null) atMark = added;
                 last = added ?? last;
                 continue;
@@ -225,9 +266,25 @@ public static class AiEditExecutor
                 continue;
             }
             if (c.action == EditAction.Remove) Remove(pf, placer, result);
-            else Replace(pf, c, index, placer, result);
+            else if (c.action == EditAction.Replace) Replace(pf, c, index, placer, result);
+            else
+            {
+                var group = new List<PlacedFurniture> { pf };
+                foreach (var id in c.together)
+                {
+                    var other = index.Find(id);
+                    if (other != null && other.gameObject.activeInHierarchy && !group.Contains(other)) group.Add(other);
+                }
+                var mover = new FurnitureMover(room, placer, group);
+                string name = pf.data.furnitureName + (group.Count > 1 ? " (kèm " + (group.Count - 1) + " món)" : "");
+                var near = c.near == "last" ? last : index.Find(c.near);
+                if (near != null && !near.gameObject.activeInHierarchy) near = null;
+
+                if (c.action == EditAction.Rotate) Rotate(mover, name, c, near, result);
+                else if (Move(mover, name, c, near, index, result) && c.place == PlaceKind.Mark) markUsed = true;
+            }
         }
-        result.markUsed = atMark != null;
+        result.markUsed = markUsed || atMark != null;
         return result;
     }
 
@@ -253,16 +310,32 @@ public static class AiEditExecutor
     }
 
     private static PlacedFurniture Add(EditCommand c, PlacedFurniture anchor, bool atMark,
-                                       RoomIndex index, FurniturePlacer placer, EditResult result)
+                                       RoomIndex index, RoomContext room, FurniturePlacer placer, EditResult result)
     {
         PlacedFurniture added = null;
         string note, where = "";
         bool ok;
-        if (c.near == "") ok = placer.AddAnywhere(c.request, out added, out note);
+        if (c.place == PlaceKind.Corner)
+        {
+            where = " vào góc phòng";
+            ok = placer.AddUsing(c.request, (PlacedFurniture pf, out string n) =>
+                new FurnitureMover(room, placer, new List<PlacedFurniture> { pf })
+                    .MoveToCorner(c.direction, index.ViewRotation, out n), out added, out note);
+        }
+        else if (c.place == PlaceKind.Wall && c.direction.HasValue)
+        {
+            where = " sát tường " + DirectionName(c.direction.Value);
+            ok = placer.AddUsing(c.request, (PlacedFurniture pf, out string n) =>
+                new FurnitureMover(room, placer, new List<PlacedFurniture> { pf })
+                    .BackToWall(c.direction.Value, index.ViewRotation, out n), out added, out note);
+        }
+        // Không nói chỗ, hoặc chỉ nói "sát tường": Slot trống trước, rồi tới chỗ trống sát tường
+        else if (c.place != PlaceKind.Beside && c.place != PlaceKind.Mark)
+            ok = placer.AddAnywhere(c.request, out added, out note);
         else if (atMark && !index.Mark.HasValue)
         {
             ok = false;
-            note = "chưa có điểm đánh dấu. Hãy bấm chuột trái vào một chỗ trống trên sàn trước.";
+            note = NoMark;
         }
         else if (atMark)
         {
@@ -272,7 +345,7 @@ public static class AiEditExecutor
         else if (anchor == null || !anchor.gameObject.activeInHierarchy)
         {
             ok = false;
-            note = c.near.ToLowerInvariant() == "last" ? "món định đặt cạnh chưa thêm được."
+            note = c.near == "last" ? "món định đặt cạnh chưa thêm được."
                                                        : "không tìm thấy món cần đặt cạnh ('" + c.near + "').";
         }
         else
@@ -284,6 +357,80 @@ public static class AiEditExecutor
         if (ok) result.Ok("Thêm " + added.data.furnitureName + where + (string.IsNullOrEmpty(note) ? "" : " (" + note + ")"));
         else result.Fail("Không thêm được " + c.request.category + ": " + note);
         return added;
+    }
+
+    private static bool Move(FurnitureMover mover, string name, EditCommand c, PlacedFurniture near,
+                             RoomIndex index, EditResult result)
+    {
+        bool ok = false;
+        string note = "chưa rõ dời đi đâu. Hãy nói rõ hướng, góc phòng, cạnh món nào hoặc đánh dấu một chỗ trên sàn.";
+        string where = "";
+        switch (c.place)
+        {
+            case PlaceKind.Mark:
+                where = " tới điểm đánh dấu";
+                if (index.Mark.HasValue) ok = mover.MoveToPoint(index.Mark.Value, out note);
+                else note = NoMark;
+                break;
+            case PlaceKind.Beside:
+                if (near == null) { note = "không tìm thấy món cần đặt cạnh ('" + c.near + "')."; break; }
+                where = " tới " + SideName(c.side) + " " + near.data.furnitureName;
+                ok = mover.MoveNear(near, c.side, index.ViewRotation, out note);
+                break;
+            case PlaceKind.Wall:
+                where = " sát tường" + (c.direction.HasValue ? " " + DirectionName(c.direction.Value) : "");
+                ok = mover.MoveToWall(c.direction, index.ViewRotation, out note);
+                break;
+            case PlaceKind.Corner:
+                where = " vào góc phòng" + (c.direction.HasValue ? " " + DirectionName(c.direction.Value) : "");
+                ok = mover.MoveToCorner(c.direction, index.ViewRotation, out note);
+                break;
+            case PlaceKind.Direction:
+                if (!c.direction.HasValue) break;
+                float meters = c.meters > 0f ? c.meters : DefaultMeters;
+                where = " " + DirectionName(c.direction.Value) + " " + meters.ToString("0.00") + " m";
+                ok = mover.MoveBy(c.direction.Value, meters, index.ViewRotation, out note);
+                break;
+        }
+
+        if (ok) result.Ok("Dời " + name + where + (note == "" ? "" : " (" + note + ")"));
+        else result.Fail("Không dời được " + name + where + ": " + note);
+        return ok;
+    }
+
+    private static void Rotate(FurnitureMover mover, string name, EditCommand c, PlacedFurniture near, EditResult result)
+    {
+        bool ok = false;
+        string note, how = "";
+        if (c.near != "")
+        {
+            if (near != null)
+            {
+                how = " quay về phía " + near.data.furnitureName;
+                ok = mover.RotateToFace(near, out note);
+            }
+            else note = "không tìm thấy món cần quay về ('" + c.near + "').";
+        }
+        else
+        {
+            how = " " + c.degrees.ToString("0.#") + " độ";
+            if (Mathf.Abs(c.degrees) < 0.01f) { how = ""; note = "chưa rõ xoay bao nhiêu độ."; }
+            else ok = mover.Rotate(c.degrees, out note);
+        }
+
+        if (ok) result.Ok("Xoay " + name + how + (note == "" ? "" : " (" + note + ")"));
+        else result.Fail("Không xoay được " + name + how + ": " + note);
+    }
+
+    private static string DirectionName(MoveDirection direction)
+    {
+        switch (direction)
+        {
+            case MoveDirection.Left: return "bên trái";
+            case MoveDirection.Right: return "bên phải";
+            case MoveDirection.Away: return "phía trước mặt bạn";
+            default: return "phía gần bạn";
+        }
     }
 
     private static string SideName(PlaceSide side)
