@@ -98,7 +98,10 @@ public class PlacementValidator
             var c = Buffer[i];
             if (c == null) continue;
             if (self != null && c.transform.IsChildOf(self.transform)) continue;
-            return ValidationResult.Fail("Va chạm với '" + c.name + "'.");
+
+            // Báo tên món cho dễ hiểu thay vì tên object như 'Desk_01(Clone)'
+            var other = c.GetComponentInParent<PlacedFurniture>();
+            return ValidationResult.Fail("Va chạm với '" + (other != null ? other.data.furnitureName : c.name) + "'.");
         }
         return ValidationResult.Ok;
     }

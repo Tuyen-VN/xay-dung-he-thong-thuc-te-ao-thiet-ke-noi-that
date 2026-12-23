@@ -17,6 +17,7 @@ public struct PlacePose
 // ============================================================
 public static class NearbyPlacement
 {
+    public const float BesideDistance = 0.3f; // mét, khoảng hở để coi là "ở sát bên nhau"
     private const float SeatGap = 0.15f; // ghế với bàn, giống bộ bàn ghế trong mẫu phòng
     private const float SideGap = 0.06f; // hai món đặt sát nhau
     private const float Step = 0.1f;
@@ -41,6 +42,41 @@ public static class NearbyPlacement
                 for (int g = pass == 0 ? 0 : 2; g <= (pass == 0 ? 1 : 5); g++)
                     foreach (var pose in Along(target, item, dir, gap + g * Step, seat, pass == 0 ? 0f : 0.25f))
                         yield return pose;
+    }
+
+    // Các vị trí chính giữa khoảng trống của hai món, thẳng lưng với chúng nếu chúng cùng hướng.
+    // space là bề rộng khoảng trống, need là bề rộng món cần đặt vào.
+    public static List<PlacePose> Between(PlacedFurniture a, PlacedFurniture b, PlacedFurniture item,
+                                          out float space, out float need)
+    {
+        // Tính trong hệ tọa độ của món a: khoảng trống nằm theo trục nào rộng hơn thì đặt theo trục đó
+        var inverse = Quaternion.Inverse(a.box.rotation);
+        var toB = inverse * (b.FloorPosition - a.FloorPosition);
+        float gapX = Mathf.Abs(toB.x) - a.box.halfExtents.x - Reach(b.box, a.box.rotation * PlusX);
+        float gapZ = Mathf.Abs(toB.z) - a.box.halfExtents.z - Reach(b.box, a.box.rotation * Forward);
+        bool onX = gapX >= gapZ;
+        space = onX ? gapX : gapZ;
+
+        bool sameWay = Quaternion.Angle(a.box.rotation, b.box.rotation) < 1f;
+        var rotation = sameWay ? a.box.rotation : item.box.rotation;
+        var turned = item.box;
+        turned.rotation = rotation;
+        need = 2f * Reach(turned, a.box.rotation * (onX ? PlusX : Forward));
+
+        float sign = (onX ? toB.x : toB.z) < 0f ? -1f : 1f;
+        float middle = sign * ((onX ? a.box.halfExtents.x : a.box.halfExtents.z) + space * 0.5f);
+        // Ngang hàng: hai món cùng hướng thì thẳng lưng, còn lại thì chính giữa
+        float across = onX && sameWay ? Mathf.Max(-a.box.halfExtents.z, toB.z - b.box.halfExtents.z) + item.box.halfExtents.z
+                                      : (onX ? toB.z : toB.x) * 0.5f;
+
+        var poses = new List<PlacePose>();
+        for (float s = 0f; s <= 0.501f; s += 0.05f)
+            foreach (float side in new[] { s, -s })
+            {
+                var offset = onX ? new Vector3(middle, 0f, across + side) : new Vector3(across + side, 0f, middle);
+                poses.Add(new PlacePose { position = a.FloorPosition + a.box.rotation * offset, rotation = rotation });
+            }
+        return poses;
     }
 
     // Các vị trí nằm về phía 'dir' của món đích, trượt dọc theo cạnh đó
@@ -82,16 +118,26 @@ public static class NearbyPlacement
             return seat ? new List<Vector3> { Forward, PlusX, MinusX, Back }
                         : new List<Vector3> { PlusX, MinusX, Forward, Back };
 
-        // Trái, phải: chọn cạnh của món đích hướng về phía đó nhất theo mắt người dùng
-        var wanted = viewRotation * (side == PlaceSide.Right ? PlusX : MinusX);
-        var best = PlusX;
-        float bestDot = -2f;
-        foreach (var dir in new[] { PlusX, MinusX, Forward, Back })
+        // Trái, phải: các cạnh của món đích hướng về phía đó, sát hướng nhất đứng trước.
+        // Nhìn chéo thì có thể có hai cạnh, cạnh đầu vướng tường thì thử cạnh sau.
+        var wanted = SideDirection(target, side, viewRotation);
+        var sides = new List<Vector3> { PlusX, MinusX, Forward, Back };
+        sides.RemoveAll(d => Vector3.Dot(target.box.rotation * d, wanted) < 0.5f);
+        sides.Sort((a, b) => Vector3.Dot(target.box.rotation * b, wanted)
+                             .CompareTo(Vector3.Dot(target.box.rotation * a, wanted)));
+        return sides;
+    }
+
+    // Hướng trong phòng ứng với một phía của món đích. Không gọi với Any.
+    public static Vector3 SideDirection(PlacedFurniture target, PlaceSide side, Quaternion viewRotation)
+    {
+        switch (side)
         {
-            float dot = Vector3.Dot(target.box.rotation * dir, wanted);
-            if (dot > bestDot) { bestDot = dot; best = dir; }
+            case PlaceSide.Front: return target.box.rotation * Forward;
+            case PlaceSide.Behind: return target.box.rotation * Back;
+            case PlaceSide.Left: return viewRotation * MinusX;
+            default: return viewRotation * PlusX;
         }
-        return new List<Vector3> { best };
     }
 
     // Các độ lệch quanh một điểm, từ gần ra xa, dùng để tìm chỗ trống gần nhất

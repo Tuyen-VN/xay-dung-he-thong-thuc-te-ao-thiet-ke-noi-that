@@ -38,6 +38,14 @@ public class RoomContext
         return Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.z, b.z), Mathf.Max(a.x, b.x), Mathf.Max(a.z, b.z));
     }
 
+    // Tâm mặt sàn, dùng cho yêu cầu "giữa phòng"
+    public Vector3 FloorCenter()
+    {
+        if (Floor == null) return Room.transform.position;
+        var area = FloorArea();
+        return Room.transform.TransformPoint(new Vector3((area.xMin + area.xMax) * 0.5f, 0f, (area.yMin + area.yMax) * 0.5f));
+    }
+
     // Đường dẫn trong Hierarchy tính từ phòng, dùng cho báo cáo. Ví dụ: Room_room_01/SlotMaker/Bed_01
     public string PathOf(Transform t)
     {

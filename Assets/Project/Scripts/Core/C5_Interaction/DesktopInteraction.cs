@@ -44,6 +44,7 @@ public class DesktopInteraction : MonoBehaviour
     private DesktopDesignMenu _menu;
     private DesktopListMenu _list;
     private DesktopPromptPanel _prompt;
+    private DesktopConfirmPanel _confirm;
     private AiDesignController _ai;
     private SelectionBox _box;
     private FloorMarker _marker;
@@ -60,6 +61,8 @@ public class DesktopInteraction : MonoBehaviour
     private bool _dragStarted;
     private ValidationResult _state;
     private SavedDesign _before; // phòng trước khi cầm món, để hoàn tác
+    private string _lastText = ""; // câu gửi gần nhất, để điền lại nếu máy chủ lỗi
+    private bool _lastEditing;
     private bool _editing;       // ô nhập đang mở để sửa phòng (G), không phải dựng mới (T)
 
     // Đang gõ chữ: camera và các phím tắt phải đứng yên
@@ -75,6 +78,7 @@ public class DesktopInteraction : MonoBehaviour
         _menu = GetOrAdd<DesktopDesignMenu>();
         _list = GetOrAdd<DesktopListMenu>();
         _prompt = GetOrAdd<DesktopPromptPanel>();
+        _confirm = GetOrAdd<DesktopConfirmPanel>();
         _ai = GetOrAdd<AiDesignController>();
         _box = SelectionBox.Create();
         _marker = FloorMarker.Create();
@@ -101,6 +105,15 @@ public class DesktopInteraction : MonoBehaviour
         var kb = Keyboard.current;
         if (mouse == null || kb == null) return;
 
+        // Đang chờ người dùng chấp nhận hay từ chối: chỉ cho đi lại và trả lời
+        if (_session.Proposal != null)
+        {
+            Deselect();
+            bool? accepted = _confirm.HandleInput(_session.Proposal, mouse, kb);
+            if (accepted.HasValue) Say(_session.Decide(accepted.Value));
+            return;
+        }
+
         // Đang mở danh sách thì các phím thuộc về danh sách
         if (_menu.IsOpen)
         {
@@ -112,6 +125,7 @@ public class DesktopInteraction : MonoBehaviour
         if (_prompt.IsOpen)
         {
             string text = _prompt.HandleKeys();
+            if (text != null) { _lastText = text; _lastEditing = _editing; }
             if (text != null && _editing) _ai.SubmitEdit(text, CurrentContext(), Say);
             else if (text != null) _ai.Submit(text, Say);
             return;
@@ -310,7 +324,9 @@ public class DesktopInteraction : MonoBehaviour
     private void OpenPrompt(bool editing)
     {
         _editing = editing;
-        _prompt.Open(editing ? EditTitle : NewRoomTitle);
+        bool answering = editing && !string.IsNullOrEmpty(_ai.PendingQuestion);
+        _prompt.Open(answering ? "AI HỎI: " + _ai.PendingQuestion : editing ? EditTitle : NewRoomTitle,
+                     _ai.LastFailed && _lastEditing == editing ? _lastText : "");
     }
 
     // ------------------------------------------------------------ Bảng chọn (luồng Manual)
@@ -417,6 +433,15 @@ public class DesktopInteraction : MonoBehaviour
                 return;
             }
             reason = "'" + data.furnitureName + "': " + v.reason;
+        }
+
+        // Không món nào vừa sẵn: thử dời đồ xung quanh rồi hỏi người dùng
+        var proposal = new ChangeProposal();
+        if (proposal.TryReplace(_selected, options, _builder.Current, Placer, out reason))
+        {
+            _session.Propose(proposal, before, before, false);
+            Say("Cần dời đồ xung quanh để đổi món, hãy chọn Chấp nhận hoặc Từ chối.");
+            return;
         }
         Say("Không thay được, giữ món cũ. " + reason);
     }

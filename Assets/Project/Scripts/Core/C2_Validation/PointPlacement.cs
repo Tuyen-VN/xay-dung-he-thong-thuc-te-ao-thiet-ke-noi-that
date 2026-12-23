@@ -60,6 +60,16 @@ public static class PointPlacement
         return best;
     }
 
+    // Hướng để đứng ở 'point' mà nhìn về một món. Với bàn thì vuông góc với cạnh bàn, với món khác thì nhìn thẳng vào nó.
+    public static Quaternion Toward(PlacedFurniture target, Vector3 point)
+    {
+        if (target.data.category == FurnitureCategory.Desk || target.data.category == FurnitureCategory.Table)
+            return Facing(target, point);
+
+        var d = target.FloorPosition - point;
+        return Quaternion.Euler(0f, Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg, 0f);
+    }
+
     // Hướng quay mặt vào cạnh gần nhất của một món, luôn vuông góc với món đó
     public static Quaternion Facing(PlacedFurniture desk, Vector3 point)
     {

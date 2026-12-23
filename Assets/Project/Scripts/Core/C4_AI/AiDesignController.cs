@@ -17,16 +17,30 @@ public class AiDesignController : MonoBehaviour
 
     [Tooltip("Tên mẫu Gemini. Google đổi tên mẫu khá thường xuyên, xem ai.google.dev/gemini-api/docs/models")]
     public string model = "gemini-3.5-flash-lite";
+    [Tooltip("Dùng khi mẫu chính quá tải hoặc hết lượt. Cách nhau bằng dấu phẩy, để trống nếu không cần.")]
+    public string fallbackModels = "gemini-3.8-flash, gemini-4-hydrogen";
     [Tooltip("Bật để thử bằng câu trả lời mẫu, không cần mạng và API key.")]
     public bool useSampleReply = false;
 
     public bool IsBusy { get; private set; }
 
+    // Lần gửi gần nhất bị hủy hoặc hỏng vì mạng, máy chủ: câu của người dùng chưa được xử lý
+    public bool LastFailed { get; private set; }
+
+    // Câu AI đang chờ người dùng trả lời, rỗng nếu không có
+    public string PendingQuestion { get; private set; }
+
+    private string _pendingText = "";
+    private string _askedText = "";
     private RoomBuilder _builder;
     private IDesignAi _ai;
     private int _ticket; // số thứ tự, để bỏ qua câu trả lời của yêu cầu đã hủy
 
-    private void Awake() { _builder = GetComponent<RoomBuilder>(); }
+    private void Awake()
+    {
+        _builder = GetComponent<RoomBuilder>();
+        PendingQuestion = "";
+    }
 
     // Dựng phòng mới từ câu mô tả
     public void Submit(string userText, Action<string> say)
@@ -43,7 +57,12 @@ public class AiDesignController : MonoBehaviour
     {
         if (_builder.Current == null) { say("Chưa có phòng để sửa."); return; }
         var index = new RoomIndex(_builder.Current, context);
-        Begin(userText, t => AiPrompt.ForEdit(t, index.Description, _builder.catalog), index.SampleCommands(), json => ApplyEdit(json, index, context), say);
+
+        // AI vừa hỏi lại thì gửi kèm câu trước, để người dùng chỉ cần trả lời ngắn
+        string full = PendingQuestion == "" ? userText
+            : "Câu trước: " + _pendingText + "\nBạn đã hỏi: " + PendingQuestion + "\nCâu mới: " + userText;
+        _askedText = string.IsNullOrWhiteSpace(userText) ? "" : full;
+        Begin(userText, t => AiPrompt.ForEdit(full, index.Description, _builder.catalog), index.SampleCommands(), json => ApplyEdit(json, index, context), say);
     }
 
     private void Begin(string userText, Func<string, string> buildRequest, string sample,
@@ -57,11 +76,12 @@ public class AiDesignController : MonoBehaviour
         {
             string key = LoadKey();
             if (key == null) { say("Chưa có API key: thiếu tệp Resources/" + KeyResource + ".txt."); return; }
-            _ai = new GeminiDesignAi(model.Trim(), key);
+            _ai = new GeminiDesignAi(Models(), key, say);
         }
 
         Debug.Log("[AI] Yêu cầu: " + userText.Trim());
         IsBusy = true;
+        LastFailed = false;
         say((useSampleReply ? "[CÂU TRẢ LỜI MẪU] " : "") + "AI đang xử lý... (Esc: hủy)");
         StartCoroutine(Run(buildRequest(userText.Trim()), ++_ticket, apply, say));
     }
@@ -71,6 +91,7 @@ public class AiDesignController : MonoBehaviour
         if (!IsBusy) return;
         _ticket++;
         IsBusy = false;
+        LastFailed = true;
         _ai.Cancel();
     }
 
@@ -81,11 +102,12 @@ public class AiDesignController : MonoBehaviour
 
         if (ticket != _ticket) yield break; // đã hủy
         IsBusy = false;
+        LastFailed = reply == null || reply.error != null;
         if (reply == null) say("AI không trả lời.");
         else if (reply.error != null) say(reply.error);
         else
         {
-            Debug.Log((useSampleReply ? "[AI] JSON MẪU (chưa gọi Gemini):\n" : "[AI] JSON nhận được từ " + model + ":\n") + reply.json);
+            Debug.Log((useSampleReply ? "[AI] JSON MẪU (chưa gọi Gemini):\n" : "[AI] JSON nhận được từ " + reply.model + ":\n") + reply.json);
             say(apply(reply.json));
         }
     }
@@ -95,6 +117,7 @@ public class AiDesignController : MonoBehaviour
         DesignRequest design;
         string error;
         if (!AIJsonParser.TryParse(json, out design, out error)) return error;
+        PendingQuestion = "";
         foreach (var r in design.furniture) AddNote(design.warnings, r);
 
         var session = GetComponent<DesignSession>();
@@ -121,24 +144,45 @@ public class AiDesignController : MonoBehaviour
     {
         EditPlan plan;
         string error;
-        if (!AiEditParser.TryParse(json, out plan, out error)) return error;
+        bool ok = AiEditParser.TryParse(json, out plan, out error);
+        PendingQuestion = ok ? "" : plan.question;
+        _pendingText = _askedText;
+        if (!ok) return error + (PendingQuestion != "" ? " (Bấm G để trả lời)" : "");
         foreach (var c in plan.commands)
             if (!c.sameCategory && c.action <= EditAction.Add) AddNote(plan.notes, c.request);
 
         var session = GetComponent<DesignSession>();
         var before = session != null ? session.Snapshot() : null;
         var result = AiEditExecutor.Run(plan, index, _builder.Current, _builder.Placer);
-        if (result.done > 0 && session != null) session.Remember(before);
+
+        // Lệnh thay món thiếu chỗ: dời thử đồ xung quanh cho người dùng xem rồi mới hỏi
+        ChangeProposal proposal = null;
+        if (result.pending.Count > 0 && session != null)
+        {
+            var fallback = session.Snapshot();
+            proposal = AiEditExecutor.Propose(result, _builder.Current, _builder.Placer);
+            if (proposal != null) session.Propose(proposal, before, fallback, result.done > 0);
+        }
+        if (proposal == null && result.done > 0 && session != null) session.Remember(before);
         if (result.markUsed && context.markUsed != null) context.markUsed();
 
         Debug.Log("[AI] Đã làm " + result.done + "/" + plan.commands.Count + " lệnh.\n  " + string.Join("\n  ", result.lines)
                   + (plan.notes.Count > 0 ? "\n  [GHI CHÚ] " + string.Join(" ", plan.notes) : ""));
 
         string text = "AI đã sửa " + result.done + "/" + plan.commands.Count + " việc.";
+        if (proposal != null) return text + " Còn việc đổi món cần dời đồ xung quanh, hãy chọn Chấp nhận hoặc Từ chối.";
         if (result.done > 0) text += " (U: hoàn tác)";
         if (result.firstFailure != null) text += " " + result.firstFailure;
         else if (plan.notes.Count > 0) text += " " + plan.notes[0];
         return text;
+    }
+
+    private List<string> Models()
+    {
+        var models = new List<string> { model.Trim() };
+        foreach (var name in (fallbackModels ?? "").Split(','))
+            if (name.Trim() != "" && !models.Contains(name.Trim())) models.Add(name.Trim());
+        return models;
     }
 
     private static string LoadKey()

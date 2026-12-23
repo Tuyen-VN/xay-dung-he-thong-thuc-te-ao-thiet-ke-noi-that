@@ -44,6 +44,38 @@ public class DesignSession : MonoBehaviour
                                : "Đã hoàn tác. Còn " + _undo.Count + " bước.";
     }
 
+    // ------------------------------------------------------------ Đề xuất chờ người dùng quyết định
+    // Khác null: phòng đang ở trạng thái xem trước, chưa được sửa gì khác.
+    public ChangeProposal Proposal { get; private set; }
+
+    // before: phòng trước cả câu lệnh, để hoàn tác. fallback: phòng cần trở về nếu từ chối.
+    // othersDone: trong cùng câu đã có việc khác làm xong, từ chối thì vẫn giữ các việc đó.
+    public void Propose(ChangeProposal proposal, SavedDesign before, SavedDesign fallback, bool othersDone)
+    {
+        proposal.before = before;
+        proposal.fallback = fallback;
+        proposal.othersDone = othersDone;
+        Proposal = proposal;
+        Debug.Log("[Đề xuất]\n  " + string.Join("\n  ", proposal.lines));
+    }
+
+    public string Decide(bool accepted)
+    {
+        var p = Proposal;
+        Proposal = null;
+        if (accepted)
+        {
+            Remember(p.before);
+            return "Đã chấp nhận, đổi món và dời đồ xong. (U: hoàn tác)";
+        }
+
+        var report = _builder.BuildFromSave(p.fallback, false);
+        if (p.othersDone) Remember(p.before);
+        if (report.HasError) return "Không trở về được phòng cũ: " + report.error;
+        return p.othersDone ? "Đã từ chối đổi món. Các việc khác trong câu vẫn giữ. (U: hoàn tác)"
+                            : "Đã từ chối, phòng giữ nguyên như cũ.";
+    }
+
     // ------------------------------------------------------------ Bản ghi
     // Các hàm dưới đây trả về câu thông báo cho người dùng.
 

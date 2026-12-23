@@ -9,6 +9,7 @@ using UnityEngine;
 public class FurniturePlacer
 {
     private const float MaxShift = 0.5f; // mét
+    private const float SmallShift = 0.25f; // mét, phần xê dịch tự do khi thay món, không cần hỏi người dùng
 
     private readonly RoomContext _room;
     private readonly InteriorCatalog _catalog;
@@ -186,27 +187,39 @@ public class FurniturePlacer
 
     // Thay 'old' bằng món cùng loại (hoặc loại khác nếu yêu cầu) khớp đủ phong cách, màu, chất liệu.
     // Ở đây không nới điều kiện: người dùng xin giường cổ điển mà đưa giường hiện đại thì thà giữ món cũ.
-    // Ưu tiên món vừa đúng chỗ cũ. Không có thì cho xê dịch tối đa MaxShift mét.
+    // Ưu tiên món vừa đúng chỗ cũ. Không có thì cho xê dịch trong giới hạn của ShiftLimit.
     public bool ReplaceMatching(PlacedFurniture old, FurnitureRequest req, out PlacedFurniture replaced, out string reason)
     {
         replaced = null;
-        bool anyWish = req.styles.Count + req.colors.Count + req.materials.Count > 0;
-
-        // Không nêu tiêu chí ("đổi giường khác đi") thì đi lần lượt như phím R
-        List<FurnitureData> options = !anyWish && req.category == old.data.category
-            ? AlternativesOf(old)
-            : FurnitureSelector.Rank(_catalog.furniture, req, d => d != old.data)
-                .Where(m => m.tier == MatchTier.Full).Select(m => m.data).ToList();
+        var options = ReplacementsFor(old, req);
 
         reason = "Catalog không có món khác đúng yêu cầu.";
-        foreach (float shift in new[] { 0f, MaxShift })
+        foreach (bool shift in new[] { false, true })
             foreach (var data in options)
             {
-                var v = Replace(old, data, out replaced, shift);
+                var v = Replace(old, data, out replaced, shift ? ShiftLimit(old, data) : 0f);
                 if (v.ok) return true;
                 reason = "'" + data.furnitureName + "' không vừa chỗ. " + v.reason;
             }
         return false;
+    }
+
+    // Các món có thể thay cho 'old', theo thứ tự ưu tiên
+    public List<FurnitureData> ReplacementsFor(PlacedFurniture old, FurnitureRequest req)
+    {
+        // Không nêu tiêu chí ("đổi giường khác đi") thì đi lần lượt như phím R
+        bool anyWish = req.styles.Count + req.colors.Count + req.materials.Count > 0;
+        return !anyWish && req.category == old.data.category
+            ? AlternativesOf(old)
+            : FurnitureSelector.Rank(_catalog.furniture, req, d => d != old.data)
+                .Where(m => m.tier == MatchTier.Full).Select(m => m.data).ToList();
+    }
+
+    // Món mới to hơn món cũ thì tâm phải lùi khỏi tường thêm đúng phần to hơn đó
+    public float ShiftLimit(PlacedFurniture old, FurnitureData data)
+    {
+        return SmallShift + Mathf.Max(0f, data.width * 0.5f - old.box.halfExtents.x)
+                        + Mathf.Max(0f, data.depth * 0.5f - old.box.halfExtents.z);
     }
 
     // Thêm món: ưu tiên Slot trống, hết Slot thì tìm chỗ trống trong phòng.
@@ -275,7 +288,7 @@ public class FurniturePlacer
             }
             Remove(added);
         }
-        if (firstReason != null) note = "Chỗ đánh dấu không đủ rộng. " + firstReason;
+        if (firstReason != null) note = "Chỗ đó không đủ rộng. " + firstReason;
         added = null;
         return false;
     }
@@ -302,7 +315,7 @@ public class FurniturePlacer
     }
 
     // Tìm chỗ trống: lưng dựa tường, xa các món khác nhất. Không có thì tìm ở giữa phòng.
-    private bool MoveToFreeSpot(PlacedFurniture pf)
+    public bool MoveToFreeSpot(PlacedFurniture pf)
     {
         const float Step = 0.25f;
         const float WallGap = 0.13f; // tường lấn vào trong mép sàn tới 12 cm

@@ -3,7 +3,7 @@ using UnityEngine;
 
 // ============================================================
 // CORE 5 (máy tính): ô gõ mô tả phòng cho AI. DesktopInteraction tự thêm.
-// Enter: gửi | Esc: đóng | Ctrl+V: dán
+// Enter: gửi | Esc: đóng | Ctrl+V: dán | Ctrl+Backspace: xóa hết
 // Đọc phím từ hàng đợi sự kiện của Unity (giống InputField) để gõ được tiếng Việt có dấu.
 // ============================================================
 public class DesktopPromptPanel : MonoBehaviour
@@ -17,9 +17,11 @@ public class DesktopPromptPanel : MonoBehaviour
     private int _openedFrame;
     private readonly Event _event = new Event();
 
-    public void Open(string title)
+    // draft: câu điền sẵn, dùng khi lần gửi trước bị lỗi để người dùng không phải gõ lại
+    public void Open(string title, string draft = "")
     {
         if (title != _title) _text = ""; // đổi loại yêu cầu thì bỏ câu đang gõ dở
+        if (draft != "") _text = draft;
         _title = title;
         IsOpen = true;
         _openedFrame = Time.frameCount;
@@ -44,7 +46,8 @@ public class DesktopPromptPanel : MonoBehaviour
             }
             if (_event.keyCode == KeyCode.Backspace)
             {
-                if (_text.Length > 0) _text = _text.Substring(0, _text.Length - 1);
+                if (_event.control) _text = "";
+                else if (_text.Length > 0) _text = _text.Substring(0, _text.Length - 1);
                 continue;
             }
             if (_event.control && _event.keyCode == KeyCode.V)
@@ -70,7 +73,7 @@ public class DesktopPromptPanel : MonoBehaviour
         var style = new GUIStyle(GUI.skin.label) { wordWrap = true };
         GUI.Box(new Rect(10, 130, 480, 170), "");
         GUI.Label(new Rect(20, 135, 465, 160),
-            _title + "\nEnter: gửi   Esc: đóng\n\n> "
+            _title + "\nEnter: gửi   Esc: đóng   Ctrl+Backspace: xóa hết\n\n> "
             + _text + (Time.unscaledTime % 1f < 0.5f ? "|" : ""), style);
     }
 }

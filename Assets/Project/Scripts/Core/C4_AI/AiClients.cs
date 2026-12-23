@@ -8,6 +8,7 @@ using UnityEngine.Networking;
 public class AiReply
 {
     public string json;  // JSON thiết kế, khi thành công
+    public string model; // mẫu đã trả lời
     public string error; // câu báo cho người dùng, khi thất bại
 }
 
@@ -41,26 +42,48 @@ public class GeminiDesignAi : IDesignAi
     private const string Url = "https://generativelanguage.googleapis.com/v1beta/models/";
     private const int TimeoutSeconds = 40;
 
-    private readonly string _model;
+    private readonly List<string> _models; // mẫu chính đứng đầu, sau đó là các mẫu dự phòng
     private readonly string _apiKey;
+    private readonly Action<string> _progress;
     private UnityWebRequest _request;
+    private bool _cancelled;
 
-    public GeminiDesignAi(string model, string apiKey)
+    public GeminiDesignAi(List<string> models, string apiKey, Action<string> progress)
     {
-        _model = model;
+        _models = models;
         _apiKey = apiKey;
+        _progress = progress;
     }
 
-    public void Cancel() { if (_request != null) _request.Abort(); }
+    public void Cancel()
+    {
+        _cancelled = true;
+        if (_request != null) _request.Abort();
+    }
 
     public IEnumerator Send(string requestJson, Action<AiReply> done)
     {
         byte[] body = Encoding.UTF8.GetBytes(requestJson);
 
-        // Máy chủ quá tải (5xx) thường hết sau vài giây nên thử lại một lần
-        for (int attempt = 0; ; attempt++)
+        // Quá tải thường chỉ kéo dài vài giây và chỉ ở một mẫu: thử lại mẫu chính, rồi lần lượt các mẫu dự phòng,
+        // cuối cùng quay lại mẫu chính một lần nữa.
+        var plan = new List<string> { _models[0] };
+        plan.AddRange(_models);
+        if (_models.Count > 1) plan.Add(_models[0]);
+
+        AiReply first = null;
+        for (int i = 0; i < plan.Count; i++)
         {
-            using (_request = new UnityWebRequest(Url + _model + ":generateContent", "POST"))
+            if (i > 0)
+            {
+                _progress("Máy chủ AI đang bận, thử lại với " + plan[i] + "... (Esc: hủy)");
+                yield return new WaitForSeconds(plan[i] == plan[i - 1] ? 2f : 1f);
+            }
+            if (_cancelled) yield break;
+
+            long code;
+            AiReply reply;
+            using (_request = new UnityWebRequest(Url + plan[i] + ":generateContent", "POST"))
             {
                 _request.uploadHandler = new UploadHandlerRaw(body);
                 _request.downloadHandler = new DownloadHandlerBuffer();
@@ -70,18 +93,19 @@ public class GeminiDesignAi : IDesignAi
 
                 yield return _request.SendWebRequest();
 
-                bool retry = attempt == 0 && _request.responseCode >= 500;
-                if (!retry)
-                {
-                    var reply = Read(_request.responseCode, _request.downloadHandler.text, _request.error);
-                    _request = null;
-                    done(reply);
-                    yield break;
-                }
+                code = _request.responseCode;
+                reply = Read(code, _request.downloadHandler.text, _request.error);
+                reply.model = plan[i];
             }
             _request = null;
-            yield return new WaitForSeconds(2f);
+            if (_cancelled) yield break;
+
+            if (first == null) first = reply;
+            // 5xx: quá tải. 429: hết lượt của riêng mẫu này. Mẫu dự phòng lỗi kiểu gì cũng bỏ qua để thử mẫu kế.
+            bool tryNext = code >= 500 || code == 429 || (code >= 400 && plan[i] != _models[0]);
+            if (!tryNext) { done(reply); yield break; }
         }
+        done(first); // báo lỗi của mẫu chính, vì đó là lỗi người dùng cần biết
     }
 
     // Tách riêng để kiểm thử được mà không cần mạng
@@ -100,7 +124,7 @@ public class GeminiDesignAi : IDesignAi
             if (code == 400 || code == 401 || code == 403) return Fail("API key không hợp lệ hoặc yêu cầu bị từ chối. Xem Console.");
             if (code == 404) return Fail("Không tìm thấy mẫu AI này. Đổi ô Model trong AiDesignController.");
             if (code == 429) return Fail("Đã hết lượt miễn phí lúc này. Chờ một lát rồi thử lại.");
-            return Fail("Máy chủ AI đang bận (" + code + "). Thử lại sau.");
+            return Fail("Máy chủ AI đang bận (" + code + "). Chờ một phút rồi bấm lại phím vừa dùng, câu của bạn vẫn còn đó.");
         }
 
         var sb = new StringBuilder();

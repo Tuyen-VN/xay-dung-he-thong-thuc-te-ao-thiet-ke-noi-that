@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 // Hướng dời theo mắt người dùng
@@ -12,7 +13,9 @@ public enum MoveDirection { Left, Right, Away, Closer }
 public class FurnitureMover
 {
     private const float MaxShift = 0.5f;    // mét, xê dịch tối đa để vừa chỗ
+    private const float SquareSnap = 15f;   // độ
     private const float WallSearch = 0.24f; // mét, dò từ mép sàn vào để tìm mặt trong của tường
+    private const float OwnCorner = 1.8f;   // mét, món cách góc dưới mức này thì coi như đang đứng ở góc đó
     private const string NoFloor = "Phòng chưa có object 'Floor'.";
 
     private struct Pose
@@ -78,7 +81,11 @@ public class FurnitureMover
         for (float t = Mathf.Max(0f, room); t > 0f; t -= 0.01f)
             if (Try(_start[0].position + dir * t, _start[0].rotation).ok)
                 return Commit(room - t > 0.25f ? "Vướng đồ nên còn cách tường " + Meters(room - t) + "." : "", out note);
-        return Cancel(room < 0.25f ? "Món này đã sát tường." : "Có đồ khác chắn phía đó.", out note);
+        if (room >= 0.25f) return Cancel("Có đồ khác chắn phía đó.", out note);
+
+        Cancel("", out note); // trả về đúng chỗ cũ
+        note = "vốn đã sát tường";
+        return true;
     }
 
     // Đặt món mới dựa lưng vào bức tường ở phía 'direction', trượt dọc tường tới khi có chỗ trống
@@ -97,34 +104,63 @@ public class FurnitureMover
         return Cancel("Bức tường đó không còn chỗ trống.", out note);
     }
 
-    // direction = null: góc gần nhất còn trống. Món luôn dựa lưng vào một trong hai bức tường.
-    public bool MoveToCorner(MoveDirection? direction, Quaternion viewRotation, out string note)
+    // Đưa vào một góc phòng, lưng dựa vào một trong hai bức tường.
+    // wanted: phía người dùng muốn, null là góc nào cũng được.
+    // reference: món dùng làm mốc ("góc bên trái cái giường này"), null thì tính từ giữa phòng.
+    public bool MoveToCorner(Vector3? wanted, PlacedFurniture reference, Quaternion viewRotation, out string note)
     {
         if (_room.Floor == null) return Cancel(NoFloor, out note);
 
         var walls = Walls();
         var corners = new List<Vector3[]>();
         for (int i = 0; i < 4; i++) corners.Add(new[] { walls[i], walls[(i + 1) % 4] });
-        if (direction.HasValue)
-        {
-            var wanted = WorldDirection(direction.Value, viewRotation);
-            corners.RemoveAll(c => Vector3.Dot(c[0], wanted) < 0.5f && Vector3.Dot(c[1], wanted) < 0.5f);
-        }
-        corners.Sort((a, b) => (ToEdge(a[0]) + ToEdge(a[1])).CompareTo(ToEdge(b[0]) + ToEdge(b[1])));
 
+        var center = Vector3.zero;
+        foreach (var c in corners) center += CornerPoint(c) * 0.25f;
+
+        // Góc mà món làm mốc đang đứng thì không tính
+        if (reference != null)
+        {
+            corners.Sort((a, b) => Distance(CornerPoint(a), reference.FloorPosition)
+                                   .CompareTo(Distance(CornerPoint(b), reference.FloorPosition)));
+            if (Distance(CornerPoint(corners[0]), reference.FloorPosition) < OwnCorner) corners.RemoveAt(0);
+        }
+
+        var origin = reference != null ? reference.FloorPosition : center;
+        if (wanted.HasValue)
+            corners.RemoveAll(c => Vector3.Dot((CornerPoint(c) - origin).normalized, wanted.Value) < 0.25f);
+        if (corners.Count == 0) return Cancel("Không có góc phòng nào ở phía đó.", out note);
+
+        // Có phía và có mốc: góc nằm đúng phía đó nhất. Còn lại: góc gần nhất, bằng nhau thì chọn góc trước mắt.
+        var from = reference != null ? origin : _start[0].position;
+        var ahead = viewRotation * new Vector3(0f, 0f, 1f);
+        Func<Vector3[], float> score = c => wanted.HasValue && reference != null
+            ? -Vector3.Dot((CornerPoint(c) - origin).normalized, wanted.Value)
+            : Distance(CornerPoint(c), from) - 0.1f * Vector3.Dot((CornerPoint(c) - center).normalized, ahead);
+        corners.Sort((a, b) => score(a).CompareTo(score(b)));
+
+        string reason = null;
         foreach (var c in corners)
         {
             // Đang dựa lưng vào tường nào trong hai tường thì giữ nguyên hướng đó
             var rotations = new List<Quaternion> { BackTo(c[0]), BackTo(c[1]) };
             if (Quaternion.Angle(rotations[1], _start[0].rotation) < 1f) rotations.Reverse();
             foreach (var r in rotations)
-                if (TryCorner(c[0], c[1], r)) return Commit("", out note);
+                if (TryCorner(c[0], c[1], r, ref reason)) return Commit("", out note);
         }
-        return Cancel(direction.HasValue ? "Các góc phía đó không đủ chỗ trống." : "Các góc phòng đều không đủ chỗ trống.", out note);
+        return Cancel((wanted.HasValue ? "Góc phòng phía đó không đủ chỗ trống." : "Các góc phòng đều không đủ chỗ trống.")
+                      + " " + reason, out note);
     }
 
+    private Vector3 CornerPoint(Vector3[] walls)
+    {
+        return _start[0].position + walls[0] * ToEdge(walls[0]) + walls[1] * ToEdge(walls[1]);
+    }
+
+    private static float Distance(Vector3 a, Vector3 b) { return (a - b).magnitude; }
+
     // Tường dày vào trong mép sàn vài cm, nên nhích dần ra tới khi không còn chạm
-    private bool TryCorner(Vector3 a, Vector3 b, Quaternion rotation)
+    private bool TryCorner(Vector3 a, Vector3 b, Quaternion rotation, ref string reason)
     {
         var box = Main.box;
         box.rotation = rotation;
@@ -135,6 +171,9 @@ public class FurnitureMover
         for (int sum = 0; sum <= 2 * steps; sum++)
             for (int i = Mathf.Max(0, sum - steps); i <= Mathf.Min(sum, steps); i++)
                 if (Try(corner - a * (i * Step) - b * ((sum - i) * Step), rotation).ok) return true;
+
+        // Lý do lấy ở vị trí đã lùi khỏi tường, để báo món đang chắn chứ không báo bức tường
+        if (reason == null) reason = Try(corner - (a + b) * (WallSearch * 0.6f), rotation).reason;
         return false;
     }
 
@@ -144,6 +183,23 @@ public class FurnitureMover
         foreach (var pose in NearbyPlacement.Poses(target, Main, side, viewRotation))
             if (Try(pose.position, pose.rotation).ok) return Commit("", out note);
         return Cancel("Cạnh '" + target.data.furnitureName + "' không đủ chỗ trống.", out note);
+    }
+
+    // Vào chính giữa hai món, không tự lệch sang bên nào
+    public bool MoveBetween(PlacedFurniture a, PlacedFurniture b, out string note)
+    {
+        if (a == b || _group.Contains(a) || _group.Contains(b)) return Cancel("Cần hai món khác nhau để đặt vào giữa.", out note);
+
+        float space, need;
+        string reason = null;
+        foreach (var pose in NearbyPlacement.Between(a, b, Main, out space, out need))
+        {
+            var v = Try(pose.position, pose.rotation);
+            if (v.ok) return Commit("", out note);
+            if (reason == null) reason = v.reason;
+        }
+        return Cancel(space < need ? "Khoảng trống ở giữa rộng " + Meters(Mathf.Max(0f, space)) + ", món này cần " + Meters(need) + "."
+                                   : reason, out note);
     }
 
     public bool MoveToPoint(Vector3 point, out string note)
@@ -159,7 +215,7 @@ public class FurnitureMover
             if (v.ok) return Commit("", out note);
             if (Nudge(point, r)) return Commit(ShiftNote(point), out note);
         }
-        return Cancel("Chỗ đánh dấu không đủ rộng. " + reason, out note);
+        return Cancel("Chỗ đó không đủ rộng. " + reason, out note);
     }
 
     // Góc dương: theo chiều kim đồng hồ khi nhìn từ trên xuống
@@ -168,11 +224,38 @@ public class FurnitureMover
         return RotateTo(_start[0].rotation * Quaternion.Euler(0f, degrees, 0f), out note);
     }
 
-    // Quay mặt trước về phía một món khác, vuông góc với món đó
-    public bool RotateToFace(PlacedFurniture target, out string note)
+    // Quay mặt trước về phía một món khác.
+    // degrees = 0: quay tới khi nhìn vào món đó. Khác 0: chỉ quay đúng số độ đó, về phía món đó.
+    public bool RotateToward(PlacedFurniture target, float degrees, out string note)
     {
         if (_group.Contains(target)) return Cancel("Không thể quay về chính nó.", out note);
-        return RotateTo(PointPlacement.Facing(target, _start[0].position), out note);
+
+        float from = _start[0].rotation.eulerAngles.y;
+        float to = PointPlacement.Toward(target, _start[0].position).eulerAngles.y;
+
+        // Hai món gần như thẳng hàng thì quay vuông góc với tường, không để lệch vài độ
+        if (degrees == 0f)
+        {
+            float root = _room.Room.transform.eulerAngles.y;
+            float square = root + Mathf.Round((to - root) / 90f) * 90f;
+            if (Mathf.Abs(Mathf.DeltaAngle(to, square)) < SquareSnap) to = square;
+        }
+        float turn = Mathf.DeltaAngle(from, to);
+        if (Mathf.Abs(turn) < 0.5f)
+        {
+            Cancel("", out note);
+            note = "vốn đã hướng về phía đó";
+            return true;
+        }
+
+        // Còn ít hơn số độ yêu cầu thì dừng lại khi đã nhìn thẳng vào món đó, không quay lố
+        bool reached = degrees == 0f || Mathf.Abs(degrees) >= Mathf.Abs(turn);
+        if (!reached) turn = Mathf.Sign(turn) * Mathf.Abs(degrees);
+
+        if (!RotateTo(Quaternion.Euler(0f, from + turn, 0f), out note)) return false;
+        note = (Mathf.Abs(turn).ToString("0.#") + " độ " + (turn > 0f ? "theo" : "ngược") + " chiều kim đồng hồ"
+                + (reached && degrees != 0f ? ", đã hướng thẳng vào món đó" : "") + (note == "" ? "" : ". " + note));
+        return true;
     }
 
     private bool RotateTo(Quaternion rotation, out string note)
