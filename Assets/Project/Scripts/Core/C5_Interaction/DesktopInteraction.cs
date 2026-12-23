@@ -21,11 +21,12 @@ public class DesktopInteraction : MonoBehaviour
     [Tooltip("Để trống sẽ dùng camera có tag MainCamera.")]
     public Camera viewCamera;
     public float maxDistance = 20f;
-    public float rotateStep = 15f;
     public Color selectedColor = new Color(0.2f, 0.9f, 1f);
     public Color validColor = new Color(0.3f, 1f, 0.4f);
     public Color invalidColor = new Color(1f, 0.25f, 0.2f);
 
+    private const float HoldDelay = 0.25f;  // giây: giữ lâu hơn mức này thì xoay từ từ thay vì xoay một nấc
+    private const float MinTurn = 0.25f;    // độ: gom góc nhỏ lại, để mỗi lần dời đều được tính là có thay đổi
     private const float DragThreshold = 5f; // pixel: bấm chọn mà tay hơi rung thì chưa tính là kéo
 
     private const string NewRoomTitle = "Bạn muốn căn phòng như thế nào?";
@@ -43,6 +44,8 @@ public class DesktopInteraction : MonoBehaviour
     private DesktopListMenu _list;
     private DesktopPromptPanel _prompt;
     private DesktopConfirmPanel _confirm;
+    private DesktopSettingsPanel _settings;
+    private DesktopHelpPanel _help;
     private AiDesignController _ai;
     private DesktopUi _ui;
     private DesktopHud _hud;
@@ -51,7 +54,13 @@ public class DesktopInteraction : MonoBehaviour
     private PlacedFurniture _selected;
     private Mode _mode = Mode.Idle;
     private string _message = "";
-    private float _buttonTurn;   // góc xoay từ nút bấm, dùng chung đường xử lý với phím Q, E
+
+    // Đang giữ nút xoay (phím Q, E hoặc nút trên màn hình)
+    private int _turnDirection;
+    private bool _turnByMouse;
+    private float _turnHeld, _turnAngle;
+    private SavedDesign _turnBefore; // phòng trước lượt xoay này
+    private bool _turnSaved;
 
     // Trạng thái khi đang cầm một món
     private Vector3 _startPosition;
@@ -67,7 +76,8 @@ public class DesktopInteraction : MonoBehaviour
     private bool _editing;       // ô nhập đang mở để sửa phòng (G), không phải dựng mới (T)
 
     // Đang gõ chữ: camera và các phím tắt phải đứng yên
-    public bool IsTyping { get { return (_prompt != null && _prompt.IsOpen) || (_hud != null && _hud.HomeOpen); } }
+    public bool IsTyping { get { return (_prompt != null && _prompt.IsOpen) || (_hud != null && _hud.HomeOpen)
+                                             || (_settings != null && _settings.IsOpen) || (_help != null && _help.IsOpen); } }
 
     // ------------------------------------------------------------ DesktopHud đọc và gọi
     public bool HasRoom { get { return _builder.Current != null; } }
@@ -76,6 +86,7 @@ public class DesktopInteraction : MonoBehaviour
     public bool IsHolding { get { return _mode == Mode.Carrying; } }
     public bool HasMark { get { return _marker.HasPoint; } }
     public bool CanUndo { get { return _session.CanUndo; } }
+    public string OpenName { get { return _session.OpenName; } }
     public string Message { get { return _message; } }
     public string SelectedName { get { return _selected != null ? Label(_selected) : null; } }
     public string Problem { get { return _selected != null && _mode != Mode.Idle && !_state.ok ? _state.reason : ""; } }
@@ -83,9 +94,19 @@ public class DesktopInteraction : MonoBehaviour
     public void OpenAiNew() { Deselect(); OpenPrompt(false); }
     public void OpenAiEdit() { OpenPrompt(true); } // giữ món đang chọn để nói "cái này"
     public void OpenSaved() { Deselect(); _menu.Open(_session); }
-    public void Save() { Say(_session.SaveNew()); }
+    public void OpenSettings() { _settings.Open(SwitchToVr); }
+
+    private void SwitchToVr()
+    {
+        string error = AppMode.Switch(true, _session);
+        if (error != null) Say(error);
+    }
+
+    public void OpenHelp() { _help.Open(); }
+    public void Save() { Say(_session.Save()); }
+    public void SaveAsNew() { Say(_session.SaveNew()); }
     public void Undo() { Deselect(); Say(_session.Undo()); }
-    public void Rotate(int direction) { _buttonTurn = direction * rotateStep; }
+    public void Rotate(int direction) { StartTurn(direction, true); }
     public void DeleteSelected() { RemoveSelected("Đã xóa: "); }
     public void CancelHolding() { RemoveSelected("Đã hủy: "); }
     public void ClearSelection() { Deselect(); }
@@ -104,6 +125,8 @@ public class DesktopInteraction : MonoBehaviour
         _menu.Draw(ui);
         _list.Draw(ui);
         _prompt.Draw(ui);
+        _settings.Draw(ui);
+        _help.Draw(ui);
     }
 
     private Camera Cam { get { return viewCamera != null ? viewCamera : Camera.main; } }
@@ -117,6 +140,8 @@ public class DesktopInteraction : MonoBehaviour
         _list = GetOrAdd<DesktopListMenu>();
         _prompt = GetOrAdd<DesktopPromptPanel>();
         _confirm = GetOrAdd<DesktopConfirmPanel>();
+        _settings = GetOrAdd<DesktopSettingsPanel>();
+        _help = GetOrAdd<DesktopHelpPanel>();
         _ai = GetOrAdd<AiDesignController>();
         _ui = GetOrAdd<DesktopUi>();
         _hud = GetOrAdd<DesktopHud>();
@@ -124,6 +149,7 @@ public class DesktopInteraction : MonoBehaviour
         _box = SelectionBox.Create();
         _marker = FloorMarker.Create();
         _builder.RoomBuilt += OnRoomBuilt;
+        _help.OpenFirstTime();
     }
 
     private void OnDestroy() { if (_builder != null) _builder.RoomBuilt -= OnRoomBuilt; }
@@ -153,6 +179,9 @@ public class DesktopInteraction : MonoBehaviour
         // Bấm trúng giao diện thì không tính là bấm vào phòng
         var pointer = mouse.position.ReadValue();
         if (mouse.leftButton.wasPressedThisFrame && _mode != Mode.Dragging && _ui.Click(pointer)) return;
+
+        if (_help.IsOpen) { _help.HandleKeys(kb); return; }
+        if (_settings.IsOpen) { _settings.HandleKeys(kb); return; }
 
         // Đang chờ người dùng chấp nhận hay từ chối: chỉ cho đi lại và trả lời
         if (_session.Proposal != null)
@@ -192,6 +221,8 @@ public class DesktopInteraction : MonoBehaviour
             if (kb.tKey.wasPressedThisFrame) { OpenAiNew(); return; }
             if (kb.nKey.wasPressedThisFrame) { OpenRoomList(); return; }
             if (kb.f9Key.wasPressedThisFrame) { OpenSaved(); return; }
+            if (kb.f1Key.wasPressedThisFrame) { OpenHelp(); return; }
+            if (kb.f2Key.wasPressedThisFrame) { OpenSettings(); return; }
         }
         if (_hud.HomeOpen)
         {
@@ -235,7 +266,12 @@ public class DesktopInteraction : MonoBehaviour
         if (kb.uKey.wasPressedThisFrame) { Undo(); return; }
 
         // Chỉ lưu, tải khi không cầm món nào, để không lưu nhầm vị trí đang kéo dở
-        if (kb.f5Key.wasPressedThisFrame) { Save(); return; }
+        if (kb.f5Key.wasPressedThisFrame)
+        {
+            if (kb.leftShiftKey.isPressed) SaveAsNew();
+            else Save();
+            return;
+        }
         if (kb.tabKey.wasPressedThisFrame) { OpenFurnitureList(); return; }
 
         if (_selected == null)
@@ -248,15 +284,28 @@ public class DesktopInteraction : MonoBehaviour
         if (RemovePressed(kb)) { DeleteSelected(); return; }
         if (kb.rKey.wasPressedThisFrame) { ReplaceSelected(); return; }
 
-        float turn = Turn(kb);
+        TurnSelected(Turn(mouse, kb));
+    }
+
+    // Cả lượt giữ nút chỉ tính là một bước hoàn tác
+    private void TurnSelected(float turn)
+    {
         if (turn != 0f)
         {
-            var before = _session.Snapshot();
+            if (_turnBefore == null) _turnBefore = _session.Snapshot();
             var v = Placer.TryMove(_selected, _selected.FloorPosition,
                                    Quaternion.Euler(0f, turn, 0f) * _selected.box.rotation);
-            if (v.ok) _session.Remember(before);
-            Say(v.ok ? "Đã xoay: " + Label(_selected) : "Không xoay được: " + v.reason);
+            if (v.ok && !_turnSaved) { _session.Remember(_turnBefore); _turnSaved = true; }
+            _message = v.ok ? "Đang xoay: " + Label(_selected) + " (" + Mathf.Round(_selected.box.rotation.eulerAngles.y) + " độ)"
+                            : "Không xoay được: " + v.reason;
         }
+        if (_turnDirection != 0 || _turnBefore == null) return;
+
+        // Vừa thả nút
+        _turnBefore = null;
+        if (_turnSaved) Say("Đã xoay: " + Label(_selected) + " (" + Mathf.Round(_selected.box.rotation.eulerAngles.y) + " độ)");
+        else Say(_message);
+        _turnSaved = false;
     }
 
     // ------------------------------------------------------------ Kéo món có sẵn
@@ -285,7 +334,7 @@ public class DesktopInteraction : MonoBehaviour
             return;
         }
 
-        float turn = Turn(kb);
+        float turn = Turn(mouse, kb);
         Vector2 point = mouse.position.ReadValue();
         if (turn != 0f || (point - _pressPoint).magnitude > DragThreshold) _dragStarted = true;
         if (_dragStarted) Follow(mouse, turn);
@@ -333,7 +382,7 @@ public class DesktopInteraction : MonoBehaviour
             return;
         }
 
-        Follow(mouse, Turn(kb));
+        Follow(mouse, Turn(mouse, kb));
         if (!mouse.leftButton.wasPressedThisFrame) return;
 
         if (!_state.ok) { Say("Chưa đặt được: " + _state.reason); return; } // vẫn cầm để chọn chỗ khác
@@ -456,17 +505,36 @@ public class DesktopInteraction : MonoBehaviour
         return true;
     }
 
-    private float Turn(Keyboard kb)
+    private void StartTurn(int direction, bool byMouse)
     {
-        if (_buttonTurn != 0f)
+        _turnDirection = direction;
+        _turnByMouse = byMouse;
+        _turnHeld = 0f;
+        _turnAngle = 0f;
+    }
+
+    // Góc cần xoay ở khung hình này. Bấm nhanh: xoay một nấc lúc thả ra. Giữ: xoay từ từ.
+    private float Turn(Mouse mouse, Keyboard kb)
+    {
+        bool mouseHeld = _turnByMouse && _turnDirection != 0 && mouse.leftButton.isPressed;
+        int key = kb.qKey.isPressed ? -1 : kb.eKey.isPressed ? 1 : 0;
+        if (!mouseHeld && key != 0 && (key != _turnDirection || _turnByMouse)) StartTurn(key, false);
+
+        if (_turnDirection == 0) return 0f;
+        if (mouseHeld || key != 0)
         {
-            float turn = _buttonTurn;
-            _buttonTurn = 0f;
-            return turn;
+            _turnHeld += Time.deltaTime;
+            if (_turnHeld <= HoldDelay) return 0f;
+            _turnAngle += _turnDirection * ControlSettings.Desktop.turnSpeed * Time.deltaTime;
+            if (Mathf.Abs(_turnAngle) < MinTurn) return 0f;
+            float angle = _turnAngle;
+            _turnAngle = 0f;
+            return angle;
         }
-        if (kb.qKey.wasPressedThisFrame) return -rotateStep;
-        if (kb.eKey.wasPressedThisFrame) return rotateStep;
-        return 0f;
+
+        float tap = _turnHeld <= HoldDelay ? _turnDirection * ControlSettings.Desktop.turnStep : 0f;
+        StartTurn(0, false);
+        return tap;
     }
 
     private static bool RemovePressed(Keyboard kb)
@@ -524,6 +592,9 @@ public class DesktopInteraction : MonoBehaviour
     {
         _selected = null;
         _mode = Mode.Idle;
+        StartTurn(0, false);
+        _turnBefore = null;
+        _turnSaved = false;
         _box.Hide();
     }
 

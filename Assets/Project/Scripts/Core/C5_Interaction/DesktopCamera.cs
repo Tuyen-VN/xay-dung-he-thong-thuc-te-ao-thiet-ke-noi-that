@@ -9,11 +9,14 @@ using UnityEngine.InputSystem;
 [RequireComponent(typeof(Camera))]
 public class DesktopCamera : MonoBehaviour
 {
-    public float walkSpeed = 2f;
-    public float runSpeed = 4f;
+    [Tooltip("Tốc độ đi và độ nhạy nhìn quanh chỉnh trong bảng Cài đặt (ControlSettings).")]
+    public float runFactor = 2f;
     public float lookSensitivity = 0.12f;
     [Tooltip("Độ cao mắt so với mặt sàn (m).")]
     public float eyeHeight = 1.6f;
+
+    // Mét, tính từ mép sàn. Tường lấn vào trong mép sàn tới 12 cm, cộng khoảng cách để mắt không lọt vào tường.
+    private const float WallMargin = 0.3f;
 
     private float _yaw;
     private float _pitch;
@@ -67,7 +70,7 @@ public class DesktopCamera : MonoBehaviour
         if (mouse.rightButton.wasReleasedThisFrame) Cursor.lockState = CursorLockMode.None;
         if (!mouse.rightButton.isPressed) return;
 
-        Vector2 d = mouse.delta.ReadValue() * lookSensitivity;
+        Vector2 d = mouse.delta.ReadValue() * (lookSensitivity * ControlSettings.Desktop.lookPercent * 0.01f);
         _yaw += d.x;
         _pitch = Mathf.Clamp(_pitch - d.y, -80f, 80f);
         transform.rotation = Quaternion.Euler(_pitch, _yaw, 0f);
@@ -88,9 +91,11 @@ public class DesktopCamera : MonoBehaviour
         if (kb.dKey.isPressed) dir.x += 1f;
         if (kb.aKey.isPressed) dir.x -= 1f;
 
-        float speed = kb.leftShiftKey.isPressed ? runSpeed : walkSpeed;
+        float speed = ControlSettings.Desktop.walkSpeed * (kb.leftShiftKey.isPressed ? runFactor : 1f);
         var pos = transform.position + Quaternion.Euler(0f, _yaw, 0f) * dir.normalized * speed * Time.deltaTime;
         pos.y = _floorY + eyeHeight;
+        // Đi sát tường thì trượt dọc theo tường, không xuyên qua
+        if (_builder != null && _builder.Current != null) pos = _builder.Current.KeepInside(pos, WallMargin);
         transform.position = pos;
     }
 }

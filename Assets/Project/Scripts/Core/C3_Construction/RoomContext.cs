@@ -38,6 +38,18 @@ public class RoomContext
         return Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.z, b.z), Mathf.Max(a.x, b.x), Mathf.Max(a.z, b.z));
     }
 
+    // Kéo một điểm vào trong phòng, cách mép sàn ít nhất 'margin' mét. Giữ nguyên độ cao.
+    public Vector3 KeepInside(Vector3 point, float margin)
+    {
+        if (Floor == null) return point;
+        var root = Room.transform;
+        var p = root.InverseTransformPoint(point);
+        var area = FloorArea();
+        if (area.width > margin * 2f) p.x = Mathf.Clamp(p.x, area.xMin + margin, area.xMax - margin);
+        if (area.height > margin * 2f) p.z = Mathf.Clamp(p.z, area.yMin + margin, area.yMax - margin);
+        return root.TransformPoint(p);
+    }
+
     // Tâm mặt sàn, dùng cho yêu cầu "giữa phòng"
     public Vector3 FloorCenter()
     {

@@ -14,6 +14,13 @@ public class VrPanel : MonoBehaviour
         public string text;
         public Action action;
         public Color color;
+        public float weight = 1f; // độ rộng so với các ô cùng hàng
+
+        // Ô chỉ có chữ, không bấm được
+        public static Item Label(string text, float weight = 1f)
+        {
+            return new Item(text, null, Color.clear) { weight = weight };
+        }
 
         public Item(string text, Action action) : this(text, action, DesktopUi.ButtonColor) { }
 
@@ -35,8 +42,8 @@ public class VrPanel : MonoBehaviour
     // Thứ tự vẽ: nền, nút, chữ, tia chỉ
     public const int TopOrder = 103;
     private const float UnitsPerMeter = 1000f;
-    private const float Width = 1240f, Margin = 40f, Gap = 14f;
-    private const float RowHeight = 88f, TitleHeight = 70f, LineHeight = 48f;
+    private const float Margin = 40f, Gap = 14f;
+    private const float DefaultRowHeight = 88f, TitleHeight = 70f, LineHeight = 48f;
     private const int FontPixels = 64;
 
     private static Material _flat;
@@ -45,13 +52,15 @@ public class VrPanel : MonoBehaviour
     private readonly List<Button> _buttons = new List<Button>();
     private Transform _content;
     private float _height;
+    private float _width = 1240f;
     private int _hover = -1;
 
     public bool IsOpen { get { return gameObject.activeSelf; } }
 
-    public static VrPanel Create()
+    public static VrPanel Create(float width = 1240f)
     {
         var panel = new GameObject("VrPanel").AddComponent<VrPanel>();
+        panel._width = width;
         panel.transform.localScale = Vector3.one * (1f / UnitsPerMeter);
         panel.Close();
         return panel;
@@ -61,18 +70,32 @@ public class VrPanel : MonoBehaviour
     public void Close() { gameObject.SetActive(false); }
 
     // Đặt bảng thẳng đứng trước mặt người dùng
-    public void PlaceInFront(Transform head, float distance)
+    public void PlaceInFront(Transform head, float distance, float lift = -0.1f)
     {
         var forward = head.forward;
         forward.y = 0f;
         // Đang nhìn thẳng xuống hoặc lên thì lấy hướng ngang của đỉnh đầu
         if (forward.magnitude < 0.05f) { forward = head.up; forward.y = 0f; }
         forward = forward.normalized;
-        transform.position = head.position + forward * distance - Vector3.up * 0.1f;
+        transform.position = head.position + forward * distance + Vector3.up * lift;
         transform.rotation = Quaternion.Euler(0f, Mathf.Atan2(forward.x, forward.z) * Mathf.Rad2Deg, 0f);
     }
 
+    // Các nút bằng nhau, xếp thành nhiều cột
     public void Show(string title, string note, List<Item> items, int columns)
+    {
+        var rows = new List<Item[]>();
+        for (int i = 0; i < items.Count; i += columns)
+        {
+            var row = new Item[columns];
+            for (int c = 0; c < columns; c++) row[c] = i + c < items.Count ? items[i + c] : Item.Label("");
+            rows.Add(row);
+        }
+        ShowRows(title, note, rows, DefaultRowHeight);
+    }
+
+    // Mỗi hàng tự chia độ rộng theo weight. title = null: không có dòng tiêu đề.
+    public void ShowRows(string title, string note, List<Item[]> rows, float rowHeight)
     {
         if (_content != null)
         {
@@ -84,28 +107,41 @@ public class VrPanel : MonoBehaviour
         _buttons.Clear();
         _hover = -1;
 
-        var lines = Wrap(note, 34f, Width - Margin * 2f);
-        int rows = (items.Count + columns - 1) / columns;
-        _height = Margin * 2f + TitleHeight + lines.Count * LineHeight + (lines.Count > 0 ? Gap : 0f)
-                  + rows * RowHeight + Mathf.Max(0, rows - 1) * Gap;
+        float inner = _width - Margin * 2f, gap = rowHeight < 70f ? 6f : Gap;
+        var lines = Wrap(note, 34f, inner);
+        _height = Margin * 2f + (title != null ? TitleHeight : 0f) + lines.Count * LineHeight + (lines.Count > 0 ? Gap : 0f)
+                  + rows.Count * rowHeight + Mathf.Max(0, rows.Count - 1) * gap;
 
-        AddQuad(new Rect(0f, 0f, Width, _height), DesktopUi.PanelColor, 100);
-        AddText(title, new Rect(Margin, Margin, Width - Margin * 2f, TitleHeight - 12f), 46f, DesktopUi.TextColor, false);
-
-        float y = Margin + TitleHeight;
+        AddQuad(new Rect(0f, 0f, _width, _height), DesktopUi.PanelColor, 100);
+        float y = Margin;
+        if (title != null)
+        {
+            AddText(title, new Rect(Margin, y, inner, TitleHeight - 12f), 46f, DesktopUi.TextColor, false);
+            y += TitleHeight;
+        }
         foreach (var line in lines)
         {
-            AddText(line, new Rect(Margin, y, Width - Margin * 2f, LineHeight), 34f, DesktopUi.SoftTextColor, false);
+            AddText(line, new Rect(Margin, y, inner, LineHeight), 34f, DesktopUi.SoftTextColor, false);
             y += LineHeight;
         }
         if (lines.Count > 0) y += Gap;
 
-        float w = (Width - Margin * 2f - Gap * (columns - 1)) / columns;
-        for (int i = 0; i < items.Count; i++)
+        float textSize = Mathf.Min(38f, rowHeight * 0.55f);
+        foreach (var row in rows)
         {
-            var rect = new Rect(Margin + i % columns * (w + Gap), y + i / columns * (RowHeight + Gap), w, RowHeight);
-            _buttons.Add(new Button { rect = rect, item = items[i], mesh = AddQuad(rect, items[i].color, 101) });
-            AddText(items[i].text, new Rect(rect.x + 16f, rect.y, rect.width - 32f, rect.height), 38f, DesktopUi.TextColor, true);
+            float total = 0f, x = Margin;
+            foreach (var item in row) total += item.weight;
+            foreach (var item in row)
+            {
+                var rect = new Rect(x, y, (inner - gap * (row.Length - 1)) * item.weight / total, rowHeight);
+                x += rect.width + gap;
+                if (item.action != null)
+                    _buttons.Add(new Button { rect = rect, item = item, mesh = AddQuad(rect, item.color, 101) });
+                if (item.text != "")
+                    AddText(item.text, new Rect(rect.x + 12f, rect.y, rect.width - 24f, rect.height), textSize,
+                            DesktopUi.TextColor, item.action != null);
+            }
+            y += rowHeight + gap;
         }
     }
 
@@ -126,8 +162,8 @@ public class VrPanel : MonoBehaviour
         if (distance <= 0f) return false;
 
         var hit = o + d * distance;
-        var p = new Vector2(hit.x * UnitsPerMeter + Width * 0.5f, _height * 0.5f - hit.y * UnitsPerMeter);
-        if (p.x < 0f || p.y < 0f || p.x > Width || p.y > _height) return false;
+        var p = new Vector2(hit.x * UnitsPerMeter + _width * 0.5f, _height * 0.5f - hit.y * UnitsPerMeter);
+        if (p.x < 0f || p.y < 0f || p.x > _width || p.y > _height) return false;
 
         for (int i = 0; i < _buttons.Count; i++)
             if (_buttons[i].rect.Contains(p)) button = i;
@@ -160,7 +196,7 @@ public class VrPanel : MonoBehaviour
         var go = new GameObject("Quad");
         go.transform.SetParent(_content, false);
         var mesh = new Mesh();
-        float x0 = r.x - Width * 0.5f, x1 = x0 + r.width, y1 = _height * 0.5f - r.y, y0 = y1 - r.height;
+        float x0 = r.x - _width * 0.5f, x1 = x0 + r.width, y1 = _height * 0.5f - r.y, y0 = y1 - r.height;
         mesh.vertices = new[] { new Vector3(x0, y0, 0f), new Vector3(x0, y1, 0f), new Vector3(x1, y1, 0f), new Vector3(x1, y0, 0f) };
         mesh.uv = new[] { new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(1f, 0f) };
         mesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
@@ -183,7 +219,7 @@ public class VrPanel : MonoBehaviour
 
         var label = CreateLabel(_content, size, color, centered ? TextAnchor.MiddleCenter : TextAnchor.MiddleLeft);
         label.text = text;
-        label.transform.localPosition = new Vector3(r.x - Width * 0.5f + (centered ? r.width * 0.5f : 0f),
+        label.transform.localPosition = new Vector3(r.x - _width * 0.5f + (centered ? r.width * 0.5f : 0f),
                                                     _height * 0.5f - r.y - r.height * 0.5f, 0f);
     }
 

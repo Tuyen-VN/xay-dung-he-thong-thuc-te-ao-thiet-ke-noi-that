@@ -2,6 +2,7 @@
 using UnityEngine.InputSystem.Controls;
 using UnityEngine.XR.Interaction.Toolkit.Inputs.Simulation;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
+using UnityEngine.XR.Interaction.Toolkit.Locomotion.Movement;
 
 // ============================================================
 // CORE 5 (VR): một tay cầm. Đọc nút và tia chỉ từ XR Interaction Toolkit, vẽ tia chỉ.
@@ -10,6 +11,7 @@ using UnityEngine.XR.Interaction.Toolkit.Interactors;
 public class VrHand
 {
     private const float IdleLength = 3f;
+    private const float SimulatorLook = 0.2f; // độ nhạy gốc của bộ giả lập
 
     private readonly NearFarInteractor _interactor;
     private readonly LineRenderer _line;
@@ -19,7 +21,9 @@ public class VrHand
     public bool IsActive { get; set; }
     public bool GripPressed { get; set; }     // vừa bấm nút cầm
     public bool GripReleased { get; set; }    // vừa thả nút cầm
+    public bool GripHeld { get; set; }
     public bool TriggerPressed { get; set; }  // vừa bấm cò
+    public bool TriggerHeld { get; set; }
 
     public VrHand(NearFarInteractor interactor)
     {
@@ -47,8 +51,10 @@ public class VrHand
         IsActive = _interactor.isActiveAndEnabled;
         GripPressed = IsActive && _interactor.selectInput.ReadWasPerformedThisFrame();
         TriggerPressed = IsActive && _interactor.activateInput.ReadWasPerformedThisFrame();
+        TriggerHeld = IsActive && _interactor.activateInput.ReadIsPerformed();
+        GripHeld = IsActive && _interactor.selectInput.ReadIsPerformed();
         // Tay cầm mất kết nối giữa chừng cũng coi như thả tay
-        GripReleased = !IsActive || !_interactor.selectInput.ReadIsPerformed();
+        GripReleased = !GripHeld;
 
         Origin = _interactor.transform.position;
         Direction = AimWithHead() ? (lookPoint - Origin).normalized : _interactor.transform.forward;
@@ -60,6 +66,23 @@ public class VrHand
     {
         var simulator = XRInteractionSimulator.instance;
         return simulator != null && simulator.manipulatingFPS;
+    }
+
+    // Lúc gõ chữ thì tắt bộ giả lập, nếu không W A S D vừa ra chữ vừa làm người dùng đi
+    public static void EnableSimulator(bool on)
+    {
+        if (XRInteractionSimulator.instance != null) XRInteractionSimulator.instance.enabled = on;
+    }
+
+    public static void ApplySettings(ControlSettings settings)
+    {
+        foreach (var move in Object.FindObjectsByType<ContinuousMoveProvider>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            move.moveSpeed = settings.walkSpeed;
+
+        var simulator = XRInteractionSimulator.instance;
+        if (simulator == null) return;
+        simulator.bodyTranslateMultiplier = settings.walkSpeed / simulator.translateXSpeed;
+        simulator.rotateXSensitivity = simulator.rotateYSensitivity = SimulatorLook * settings.lookPercent * 0.01f;
     }
 
     public static bool IsSimulated { get { return XRInteractionSimulator.instance != null; } }
@@ -76,6 +99,8 @@ public class VrHand
         var button = controller != null ? controller.TryGetChildControl<ButtonControl>("primaryButton") : null;
         return button != null && button.isPressed;
     }
+
+    public void Hide() { _line.enabled = false; }
 
     public void Draw(float length, Color color)
     {

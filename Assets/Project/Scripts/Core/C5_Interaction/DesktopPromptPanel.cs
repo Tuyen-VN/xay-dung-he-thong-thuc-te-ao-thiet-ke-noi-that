@@ -19,6 +19,13 @@ public class DesktopPromptPanel : MonoBehaviour
     private int _openedFrame;
     private readonly Event _event = new Event();
 
+    // Bảng trong VR tự vẽ chữ và có bàn phím riêng, nhưng dùng chung ô chữ này
+    public string Text { get { return _text; } }
+    public void Type(string s) { Append(s); }
+    public void Backspace() { if (_text.Length > 0) _text = _text.Substring(0, _text.Length - 1); }
+    public void Submit() { _submit = true; }
+    public void Close() { IsOpen = false; }
+
     // draft: câu điền sẵn, dùng khi lần gửi trước bị lỗi để người dùng không phải gõ lại
     // examples: câu gợi ý, bấm vào thì điền vào ô
     public void Open(string title, string draft = "", List<string> examples = null)
@@ -48,7 +55,7 @@ public class DesktopPromptPanel : MonoBehaviour
             if (_event.keyCode == KeyCode.Backspace)
             {
                 if (_event.control) _text = "";
-                else if (_text.Length > 0) _text = _text.Substring(0, _text.Length - 1);
+                else Backspace();
                 continue;
             }
             if (_event.control && _event.keyCode == KeyCode.V)

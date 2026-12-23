@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -17,6 +17,9 @@ public class SavedDesign
     public string savedAt;
     public string roomId;
     public List<SavedFurniture> furniture = new List<SavedFurniture>();
+
+    // Bản ghi đang mở lúc chụp lại phòng để hoàn tác. Không ghi ra tệp.
+    [NonSerialized] public string openId;
 }
 
 [Serializable]

@@ -12,6 +12,7 @@ using UnityEngine;
 public static class BuildTool
 {
     private const string ScenePath = "Assets/Project/Test/Prototype_Bedroom.unity";
+    private const string VrScenePath = "Assets/Project/Test/Prototype_Bedroom_VR.unity";
 
     [MenuItem("Tools/Virtual Furniture/Dong goi ban Windows")]
     private static void BuildWindows()
@@ -47,7 +48,7 @@ public static class BuildTool
 
         var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
         {
-            scenes = new[] { ScenePath },
+            scenes = File.Exists(VrScenePath) ? new[] { ScenePath, VrScenePath } : new[] { ScenePath }, // cảnh đầu là cảnh mở lên trước
             locationPathName = exe,
             target = BuildTarget.StandaloneWindows64,
             options = BuildOptions.None

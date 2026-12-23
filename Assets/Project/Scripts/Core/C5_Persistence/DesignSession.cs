@@ -16,14 +16,51 @@ public class DesignSession : MonoBehaviour
     private RoomBuilder _builder;
     private readonly List<SavedDesign> _undo = new List<SavedDesign>();
 
-    private void Awake() { _builder = GetComponent<RoomBuilder>(); }
+    // Bản ghi đang mở, null nếu phòng này chưa lưu lần nào
+    private string _openId;
+    public string OpenName { get; private set; }
+
+    private void Awake()
+    {
+        _builder = GetComponent<RoomBuilder>();
+        _builder.RoomBuilt += OnRoomBuilt;
+    }
+
+    // ------------------------------------------------------------ Mang phòng sang cảnh khác
+    private static SavedDesign _carried;
+
+    public void CarryToNextScene() { _carried = Snapshot(); }
+
+    private void Start()
+    {
+        if (_carried == null) return;
+        var design = _carried;
+        _carried = null;
+        var report = _builder.BuildFromSave(design);
+        if (report.HasError) Debug.LogError("[Design] Không mang phòng sang được: " + report.error);
+        else SetOpen(design.openId, design.designName);
+    }
+
+    private void OnDestroy() { if (_builder != null) _builder.RoomBuilt -= OnRoomBuilt; }
+
+    // Phòng mới thì chưa thuộc bản ghi nào. Load() sẽ gán lại sau khi dựng xong.
+    private void OnRoomBuilt(RoomContext room) { SetOpen(null, null); }
+
+    private void SetOpen(string id, string name)
+    {
+        _openId = id;
+        OpenName = id != null ? name : null;
+    }
 
     // ------------------------------------------------------------ Hoàn tác
     // Cách dùng: chụp lại phòng TRƯỚC khi sửa, sửa thành công thì gọi Remember().
     // Mỗi bản chụp chỉ là danh sách món và tọa độ, giống bản ghi đã lưu.
     public SavedDesign Snapshot()
     {
-        return _builder.Current != null ? Capture(_builder.Current, "") : null;
+        if (_builder.Current == null) return null;
+        var design = Capture(_builder.Current, OpenName);
+        design.openId = _openId;
+        return design;
     }
 
     public void Remember(SavedDesign before)
@@ -42,6 +79,7 @@ public class DesignSession : MonoBehaviour
         _undo.RemoveAt(_undo.Count - 1);
 
         var report = _builder.BuildFromSave(before, false);
+        if (!report.HasError) SetOpen(before.openId, before.designName);
         return report.HasError ? "Không hoàn tác được: " + report.error
                                : "Đã hoàn tác. Còn " + _undo.Count + " bước.";
     }
@@ -81,6 +119,18 @@ public class DesignSession : MonoBehaviour
     // ------------------------------------------------------------ Bản ghi
     // Các hàm dưới đây trả về câu thông báo cho người dùng.
 
+    // Ghi vào bản đang mở. Phòng chưa lưu lần nào, hoặc bản đó đã bị xóa, thì tạo bản mới.
+    public string Save()
+    {
+        if (_builder.Current == null) return "Chưa có phòng để lưu.";
+        if (!DesignStorage.Exists(_openId)) return SaveNew();
+
+        var design = Capture(_builder.Current, OpenName);
+        string error;
+        if (!DesignStorage.TryUpdate(_openId, design, out error)) return error;
+        return "Đã lưu vào '" + OpenName + "' (" + design.furniture.Count + " món).";
+    }
+
     // Luôn tạo bản ghi mới, không đụng tới các bản đã lưu
     public string SaveNew()
     {
@@ -89,7 +139,8 @@ public class DesignSession : MonoBehaviour
         var design = Capture(_builder.Current, NextName());
         string id, error;
         if (!DesignStorage.TryAdd(design, out id, out error)) return error;
-        return "Đã lưu '" + design.designName + "' (" + design.furniture.Count + " món).";
+        SetOpen(id, design.designName);
+        return "Đã lưu bản mới '" + design.designName + "' (" + design.furniture.Count + " món).";
     }
 
     // Bản ghi lỗi hoặc thiếu mẫu phòng thì phòng hiện tại được giữ nguyên
@@ -102,6 +153,7 @@ public class DesignSession : MonoBehaviour
         var before = Snapshot();
         var report = _builder.BuildFromSave(design);
         if (report.HasError) return "Không tải được: " + report.error;
+        SetOpen(id, design.designName);
         Remember(before);
 
         Debug.Log("[Design]\n" + report.Summary());
@@ -113,6 +165,7 @@ public class DesignSession : MonoBehaviour
     {
         string error;
         if (!DesignStorage.TryDelete(record.id, out error)) return error;
+        if (record.id == _openId) SetOpen(null, null);
         return "Đã xóa bản ghi '" + (record.design != null ? record.design.designName : record.id) + "'.";
     }
 

@@ -6,18 +6,10 @@
 // ============================================================
 public class DesktopHud : MonoBehaviour
 {
-    private const string KeyHelp =
-        "W A S D: đi          Shift: đi nhanh          Giữ chuột phải: nhìn quanh\n" +
-        "Bấm món: chọn          Giữ và kéo: dời          Bấm sàn trống: đánh dấu chỗ cho AI\n\n" +
-        "T: AI dựng phòng mới          G: AI sửa phòng          Tab: thêm đồ          1 2 3 4: giường, tủ, bàn, ghế\n" +
-        "Q / E: xoay          R: đổi mẫu          X: xóa          Esc: hủy hoặc bỏ chọn\n" +
-        "N: phòng trống          F5: lưu          F9: thiết kế đã lưu          U: hoàn tác";
-
     public bool HomeOpen { get; private set; }
 
     private DesktopInteraction _app;
     private DesktopUi _ui;
-    private bool _showKeys;
 
     public void Setup(DesktopInteraction app, DesktopUi ui)
     {
@@ -26,7 +18,7 @@ public class DesktopHud : MonoBehaviour
         HomeOpen = true;
     }
 
-    public void OpenHome() { HomeOpen = true; _showKeys = false; }
+    public void OpenHome() { HomeOpen = true; }
     public void CloseHome() { HomeOpen = false; }
 
     private void OnGUI()
@@ -38,7 +30,6 @@ public class DesktopHud : MonoBehaviour
         {
             DrawToolbar();
             DrawSelection();
-            if (_showKeys) DrawKeys();
         }
         DrawMessage();
         _app.DrawDialogs(_ui); // vẽ sau cùng để nằm trên
@@ -66,7 +57,10 @@ public class DesktopHud : MonoBehaviour
 
         float y = top + cardH + 18f;
         if (_app.HasRoom) _ui.Button(new Rect(left, y, 190f, 40f), "Quay lại phòng", CloseHome);
-        _ui.Button(new Rect(left + cardW * 3f + 40f - 110f, y, 110f, 40f), "Thoát", _app.Quit);
+        float right = left + cardW * 3f + 40f;
+        _ui.Button(new Rect(right - 366f, y, 130f, 40f), "Hướng dẫn", _app.OpenHelp);
+        _ui.Button(new Rect(right - 228f, y, 110f, 40f), "Cài đặt", _app.OpenSettings);
+        _ui.Button(new Rect(right - 110f, y, 110f, 40f), "Thoát", _app.Quit);
     }
 
     private void Card(Rect r, string title, string text, System.Action action, bool primary)
@@ -83,28 +77,30 @@ public class DesktopHud : MonoBehaviour
     {
         bool free = !_app.IsBusy && !_app.IsHolding && !_app.IsDeciding;
         float x = 16f;
-        _ui.Panel(new Rect(8f, 8f, 922f, 56f));
-        Tool(ref x, 118f, "Trang chủ", free, OpenHome);
-        Tool(ref x, 150f, "AI sửa phòng", free, _app.OpenAiEdit, true);
-        Tool(ref x, 112f, "Thêm đồ", free, _app.OpenFurnitureList);
-        Tool(ref x, 84f, "Lưu", free, _app.Save);
-        Tool(ref x, 132f, "Bản đã lưu", free, _app.OpenSaved);
-        Tool(ref x, 118f, "Hoàn tác", free && _app.CanUndo, _app.Undo);
-        Tool(ref x, 136f, _showKeys ? "Ẩn phím tắt" : "Phím tắt", true, () => _showKeys = !_showKeys);
+        _ui.Panel(new Rect(8f, 8f, 990f, 56f));
+        Tool(ref x, 100f, "Trang chủ", free, OpenHome);
+        Tool(ref x, 124f, "AI sửa phòng", free, _app.OpenAiEdit, true);
+        Tool(ref x, 92f, "Thêm đồ", free, _app.OpenFurnitureList);
+        Tool(ref x, 60f, "Lưu", free, _app.Save);
+        Tool(ref x, 122f, "Lưu bản mới", free, _app.SaveAsNew);
+        Tool(ref x, 112f, "Bản đã lưu", free, _app.OpenSaved);
+        Tool(ref x, 96f, "Hoàn tác", free && _app.CanUndo, _app.Undo);
+        Tool(ref x, 82f, "Cài đặt", free, _app.OpenSettings);
+        Tool(ref x, 114f, "Hướng dẫn", free, _app.OpenHelp);
+
+        // Tên bản đang mở, để biết nút Lưu sẽ ghi vào đâu
+        float width = Mathf.Min(260f, _ui.Width - 1014f);
+        var r = new Rect(1006f, 8f, width, 56f);
+        _ui.Panel(r);
+        _ui.Label(new Rect(r.x + 12f, r.y, width - 24f, 56f), _app.OpenName ?? "Phòng chưa lưu", 15,
+                  _app.OpenName != null ? DesktopUi.TextColor : DesktopUi.SoftTextColor, TextAnchor.MiddleCenter, true);
     }
 
     private void Tool(ref float x, float width, string text, bool enabled, System.Action action, bool primary = false)
     {
         _ui.Button(new Rect(x, 16f, width, 40f), text, enabled ? action : null,
-                   primary ? DesktopUi.AccentColor : (Color?)null);
+                   primary ? DesktopUi.AccentColor : (Color?)null, 15);
         x += width + 8f;
-    }
-
-    private void DrawKeys()
-    {
-        var r = new Rect(8f, 72f, 922f, 152f);
-        _ui.Panel(r);
-        _ui.Label(new Rect(r.x + 18f, r.y + 14f, r.width - 36f, r.height - 20f), KeyHelp, 15, DesktopUi.TextColor);
     }
 
     private void DrawSelection()

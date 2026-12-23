@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -14,7 +14,7 @@ public class DesignRecord
 
 // ============================================================
 // CORE 5: Sổ ghi các thiết kế. Mỗi thiết kế là MỘT bản ghi riêng (một tệp JSON nhỏ).
-// Lưu mới = thêm bản ghi, xóa = bỏ hẳn bản ghi đó, các bản khác không bị ảnh hưởng.
+// Lưu mới = thêm bản ghi, lưu tiếp = ghi lại đúng bản đang mở, xóa = bỏ hẳn bản ghi đó, các bản khác không bị ảnh hưởng.
 // ============================================================
 public static class DesignStorage
 {
@@ -85,6 +85,27 @@ public static class DesignStorage
             Directory.CreateDirectory(Folder);
             while (File.Exists(PathOf(id))) id += "x"; // không bao giờ ghi đè bản ghi khác
             File.WriteAllText(PathOf(id), JsonUtility.ToJson(design, true));
+            return true;
+        }
+        catch (Exception e)
+        {
+            error = "Không ghi được: " + e.Message;
+            return false;
+        }
+    }
+
+    public static bool Exists(string id) { return !string.IsNullOrEmpty(id) && File.Exists(PathOf(id)); }
+
+    // Ghi lại bản đã có. Viết ra tệp tạm trước, để lỡ hỏng giữa chừng thì bản cũ vẫn còn.
+    public static bool TryUpdate(string id, SavedDesign design, out string error)
+    {
+        error = null;
+        string temp = PathOf(id) + ".tmp";
+        try
+        {
+            File.WriteAllText(temp, JsonUtility.ToJson(design, true));
+            File.Copy(temp, PathOf(id), true);
+            File.Delete(temp);
             return true;
         }
         catch (Exception e)
