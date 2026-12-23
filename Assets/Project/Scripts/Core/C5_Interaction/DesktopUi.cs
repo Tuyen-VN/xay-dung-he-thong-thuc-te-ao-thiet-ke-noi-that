@@ -31,7 +31,7 @@ public class DesktopUi : MonoBehaviour
     private readonly List<Hit> _hits = new List<Hit>();
     private int _drawnFrame = -1;
 
-    private Texture2D _rounded;
+    private Texture2D _rounded, _circle;
     private GUIStyle _box, _label;
     private Vector2 _pointer;
 
@@ -114,6 +114,20 @@ public class DesktopUi : MonoBehaviour
         _hits.Add(new Hit { rect = rect, action = action });
     }
 
+    // action = null: chỉ vẽ, không chặn chuột
+    public void Circle(Rect rect, Color color, Action action)
+    {
+        if (action != null)
+        {
+            if (rect.Contains(_pointer)) color = Color.Lerp(color, Color.white, 0.2f);
+            _hits.Add(new Hit { rect = rect, action = action });
+        }
+        var old = GUI.color;
+        GUI.color = color;
+        GUI.DrawTexture(rect, _circle);
+        GUI.color = old;
+    }
+
     public void Label(Rect rect, string text, int size, Color color, TextAnchor anchor = TextAnchor.UpperLeft, bool bold = false)
     {
         _label.fontSize = size;
@@ -149,10 +163,25 @@ public class DesktopUi : MonoBehaviour
             }
         _rounded.Apply();
 
+        const int big = 96;
+        _circle = new Texture2D(big, big, TextureFormat.RGBA32, false) { name = "circle" };
+        for (int y = 0; y < big; y++)
+            for (int x = 0; x < big; x++)
+            {
+                float dx = x + 0.5f - big * 0.5f, dy = y + 0.5f - big * 0.5f;
+                float alpha = Mathf.Clamp(big * 0.5f - Mathf.Sqrt(dx * dx + dy * dy), 0f, 1f);
+                _circle.SetPixel(x, y, new Color(1f, 1f, 1f, alpha));
+            }
+        _circle.Apply();
+
         _box = new GUIStyle { border = new RectOffset(Corner, Corner, Corner, Corner) };
         _box.normal.background = _rounded;
         _label = new GUIStyle(GUI.skin.label) { wordWrap = true, richText = false };
     }
 
-    private void OnDestroy() { if (_rounded != null) Destroy(_rounded); }
+    private void OnDestroy()
+    {
+        if (_rounded != null) Destroy(_rounded);
+        if (_circle != null) Destroy(_circle);
+    }
 }

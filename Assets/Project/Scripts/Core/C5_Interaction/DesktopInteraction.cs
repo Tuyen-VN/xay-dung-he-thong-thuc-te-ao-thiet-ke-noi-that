@@ -46,6 +46,8 @@ public class DesktopInteraction : MonoBehaviour
     private DesktopConfirmPanel _confirm;
     private DesktopSettingsPanel _settings;
     private DesktopHelpPanel _help;
+    private DesktopColorPanel _colors;
+    private DesktopAskPanel _ask;
     private AiDesignController _ai;
     private DesktopUi _ui;
     private DesktopHud _hud;
@@ -77,12 +79,13 @@ public class DesktopInteraction : MonoBehaviour
 
     // Đang gõ chữ: camera và các phím tắt phải đứng yên
     public bool IsTyping { get { return (_prompt != null && _prompt.IsOpen) || (_hud != null && _hud.HomeOpen)
-                                             || (_settings != null && _settings.IsOpen) || (_help != null && _help.IsOpen); } }
+                                             || (_settings != null && _settings.IsOpen) || (_help != null && _help.IsOpen) || (_ask != null && _ask.IsOpen); } }
 
     // ------------------------------------------------------------ DesktopHud đọc và gọi
     public bool HasRoom { get { return _builder.Current != null; } }
     public bool IsBusy { get { return _ai.IsBusy; } }
     public bool IsDeciding { get { return _session.Proposal != null; } }
+    public bool IsPainting { get { return _colors.IsOpen; } }
     public bool IsHolding { get { return _mode == Mode.Carrying; } }
     public bool HasMark { get { return _marker.HasPoint; } }
     public bool CanUndo { get { return _session.CanUndo; } }
@@ -91,9 +94,26 @@ public class DesktopInteraction : MonoBehaviour
     public string SelectedName { get { return _selected != null ? Label(_selected) : null; } }
     public string Problem { get { return _selected != null && _mode != Mode.Idle && !_state.ok ? _state.reason : ""; } }
 
-    public void OpenAiNew() { Deselect(); OpenPrompt(false); }
+    public void OpenAiNew() { LeaveRoom("dựng phòng mới", () => { Deselect(); OpenPrompt(false); }); }
     public void OpenAiEdit() { OpenPrompt(true); } // giữ món đang chọn để nói "cái này"
-    public void OpenSaved() { Deselect(); _menu.Open(_session); }
+    public void OpenSaved() { Deselect(); _menu.Open(_session, id => LeaveRoom("mở bản khác", () => Say(_session.Load(id)))); }
+
+    // Việc sắp làm sẽ thay phòng đang mở: có thay đổi chưa lưu thì hỏi trước
+    private void LeaveRoom(string what, System.Action next)
+    {
+        if (!_session.HasUnsaved) { next(); return; }
+
+        string where = _session.OpenName != null ? "'" + _session.OpenName + "'" : "Phòng này";
+        _ask.Open("Lưu trước khi " + what + "?", where + " có thay đổi chưa lưu.",
+            "Lưu rồi tiếp tục", () =>
+            {
+                string result = _session.Save();
+                Say(result);
+                if (!_session.HasUnsaved) next(); // lưu lỗi thì ở lại
+            },
+            "Bỏ, không lưu", next);
+    }
+
     public void OpenSettings() { _settings.Open(SwitchToVr); }
 
     private void SwitchToVr()
@@ -116,17 +136,19 @@ public class DesktopInteraction : MonoBehaviour
     public void Quit()
     {
         if (Application.isEditor) Say("Nút Thoát chỉ có tác dụng trong bản đã đóng gói. Trong Unity hãy bấm lại nút Play.");
-        else Application.Quit();
+        else LeaveRoom("thoát", Application.Quit);
     }
 
     public void DrawDialogs(DesktopUi ui)
     {
         _confirm.Draw(ui);
+        _colors.Draw(ui);
         _menu.Draw(ui);
         _list.Draw(ui);
         _prompt.Draw(ui);
         _settings.Draw(ui);
         _help.Draw(ui);
+        _ask.Draw(ui);
     }
 
     private Camera Cam { get { return viewCamera != null ? viewCamera : Camera.main; } }
@@ -142,6 +164,8 @@ public class DesktopInteraction : MonoBehaviour
         _confirm = GetOrAdd<DesktopConfirmPanel>();
         _settings = GetOrAdd<DesktopSettingsPanel>();
         _help = GetOrAdd<DesktopHelpPanel>();
+        _colors = GetOrAdd<DesktopColorPanel>();
+        _ask = GetOrAdd<DesktopAskPanel>();
         _ai = GetOrAdd<AiDesignController>();
         _ui = GetOrAdd<DesktopUi>();
         _hud = GetOrAdd<DesktopHud>();
@@ -180,8 +204,11 @@ public class DesktopInteraction : MonoBehaviour
         var pointer = mouse.position.ReadValue();
         if (mouse.leftButton.wasPressedThisFrame && _mode != Mode.Dragging && _ui.Click(pointer)) return;
 
+        if (_ask.IsOpen) { _ask.HandleKeys(kb); return; }
         if (_help.IsOpen) { _help.HandleKeys(kb); return; }
         if (_settings.IsOpen) { _settings.HandleKeys(kb); return; }
+
+        if (_colors.IsOpen) { _colors.HandleInput(mouse, kb); return; }
 
         // Đang chờ người dùng chấp nhận hay từ chối: chỉ cho đi lại và trả lời
         if (_session.Proposal != null)
@@ -218,7 +245,12 @@ public class DesktopInteraction : MonoBehaviour
         // Các phím này dùng được cả khi chưa có phòng nào
         if (_mode == Mode.Idle)
         {
-            if (kb.tKey.wasPressedThisFrame) { OpenAiNew(); return; }
+            if (kb.tKey.wasPressedThisFrame)
+            {
+                if (HasRoom && !_hud.HomeOpen) Say("Đang ở trong phòng: bấm G để nhờ AI sửa. Muốn dựng phòng mới thì về Trang chủ.");
+                else OpenAiNew();
+                return;
+            }
             if (kb.nKey.wasPressedThisFrame) { OpenRoomList(); return; }
             if (kb.f9Key.wasPressedThisFrame) { OpenSaved(); return; }
             if (kb.f1Key.wasPressedThisFrame) { OpenHelp(); return; }
@@ -283,6 +315,7 @@ public class DesktopInteraction : MonoBehaviour
         if (kb.escapeKey.wasPressedThisFrame) { Deselect(); return; }
         if (RemovePressed(kb)) { DeleteSelected(); return; }
         if (kb.rKey.wasPressedThisFrame) { ReplaceSelected(); return; }
+        if (kb.cKey.wasPressedThisFrame) { OpenColors(); return; }
 
         TurnSelected(Turn(mouse, kb));
     }
@@ -445,7 +478,9 @@ public class DesktopInteraction : MonoBehaviour
     }
 
     // ------------------------------------------------------------ Bảng chọn (luồng Manual)
-    public void OpenRoomList()
+    public void OpenRoomList() { LeaveRoom("sang phòng mới", ShowRoomList); }
+
+    private void ShowRoomList()
     {
         Deselect();
         var rooms = _builder.catalog.rooms.Where(r => r != null && r.roomPrefab != null).ToList();
@@ -463,12 +498,13 @@ public class DesktopInteraction : MonoBehaviour
     public void OpenFurnitureList()
     {
         Deselect();
-        List<FurnitureData> items = _builder.catalog.furniture
-            .Where(f => f != null && f.furniturePrefab != null).ToList();
-        _list.Open("Chọn nội thất (rộng x sâu x cao, mét)",
-            items.Select(f => f.furnitureName + "   " + f.width.ToString("0.00") + " x " + f.depth.ToString("0.00")
-                              + " x " + f.height.ToString("0.00")).ToList(),
-            i => BeginCarry(items[i]));
+        _list.Open("Chọn nội thất (rộng x sâu x cao, mét)", CategoryNames.GroupsOf(_builder.catalog).Select(g => new DesktopListMenu.Tab
+        {
+            name = g.name,
+            rows = g.items.Select(f => f.furnitureName + "   " + f.width.ToString("0.00") + " x " + f.depth.ToString("0.00")
+                                       + " x " + f.height.ToString("0.00")).ToList(),
+            onChoose = i => BeginCarry(g.items[i])
+        }).ToList());
     }
 
     // ------------------------------------------------------------ Dùng chung
@@ -555,6 +591,35 @@ public class DesktopInteraction : MonoBehaviour
         Deselect();
     }
 
+    public void OpenColors()
+    {
+        if (_selected == null) return;
+        var picker = new ColorPicker(_selected, _session.Snapshot());
+        if (!picker.CanPaint) { Say("Mẫu này không đổi màu được."); return; }
+        _box.Hide(); // khung viền làm khó nhìn màu
+        _colors.Open(picker, ExitColors);
+    }
+
+    // Chưa đổi gì thì thoát luôn, đã đổi thì hỏi
+    private void ExitColors()
+    {
+        var picker = _colors.Picker;
+        if (!picker.Changed) { _colors.Close(); return; }
+        _ask.Open("Giữ màu mới?", "Màu của " + Label(picker.target) + " đã thay đổi.",
+            "Giữ màu mới", () =>
+            {
+                _colors.Close();
+                _session.Remember(picker.before);
+                Say("Đã đổi màu " + Label(picker.target) + ".");
+            },
+            "Bỏ, trả màu cũ", () =>
+            {
+                picker.Revert();
+                _colors.Close();
+                Say("Màu của " + Label(picker.target) + " giữ như cũ.");
+            });
+    }
+
     // Thử lần lượt các món cùng loại, dừng ở món đầu tiên vừa chỗ
     public void ReplaceSelected()
     {
@@ -592,6 +657,7 @@ public class DesktopInteraction : MonoBehaviour
     {
         _selected = null;
         _mode = Mode.Idle;
+        _colors.Close();
         StartTurn(0, false);
         _turnBefore = null;
         _turnSaved = false;

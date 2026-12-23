@@ -13,12 +13,12 @@ public static class HelpContent
         { "Chọn món", "Bấm chuột trái" },
         { "Dời món", "Giữ chuột trái và kéo" },
         { "Xoay món", "Q, E (giữ để xoay từ từ)" },
-        { "Đổi mẫu", "R" },
+        { "Đổi mẫu, đổi màu", "R, C" },
         { "Xóa món", "X" },
         { "Hoàn tác", "U" },
         { "Hủy, bỏ chọn, đóng bảng", "Esc" },
 
-        { "AI dựng phòng mới", "T" },
+        { "AI dựng phòng", "T, khi chưa vào phòng" },
         { "AI sửa phòng", "G" },
         { "Đánh dấu chỗ cho AI", "Bấm vào sàn trống" },
         { "Thêm đồ", "Tab, hoặc 1 2 3 4" },
@@ -42,7 +42,9 @@ public static class HelpContent
         { "Xoay khi đang dời", "Cò, giữ để xoay từ từ", "T, giữ để xoay từ từ" },
         { "Món mới: đặt xuống", "Cò (Trigger)", "T" },
         { "Món mới: xoay", "Nút cầm, giữ để xoay từ từ", "G, giữ để xoay từ từ" },
-        { "Món mới: hủy", "Nút A hoặc X", "1" }
+        { "Món mới: hủy", "Nút A hoặc X", "1" },
+        { "Đổi bàn phím ảo và thật", "Không cần, dùng cả hai", "F2 khi đang gõ" },
+        { "Đổi màu trên vòng màu", "Gạt cần phải", "J, L hoặc lăn chuột" }
     };
 
     public const string VrNote = "Không có kính thì phần VR chạy bằng bộ giả lập: bàn phím và chuột thay cho tay cầm.";

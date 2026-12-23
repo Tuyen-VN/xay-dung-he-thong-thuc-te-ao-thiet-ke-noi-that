@@ -75,7 +75,7 @@ public class DesktopHud : MonoBehaviour
     // ------------------------------------------------------------ Trong phòng
     private void DrawToolbar()
     {
-        bool free = !_app.IsBusy && !_app.IsHolding && !_app.IsDeciding;
+        bool free = !_app.IsBusy && !_app.IsHolding && !_app.IsDeciding && !_app.IsPainting;
         float x = 16f;
         _ui.Panel(new Rect(8f, 8f, 990f, 56f));
         Tool(ref x, 100f, "Trang chủ", free, OpenHome);
@@ -105,24 +105,25 @@ public class DesktopHud : MonoBehaviour
 
     private void DrawSelection()
     {
-        if (_app.SelectedName == null || _app.IsDeciding) return;
+        if (_app.SelectedName == null || _app.IsDeciding || _app.IsPainting) return;
 
         bool holding = _app.IsHolding;
-        float width = holding ? 640f : 760f;
+        float width = holding ? 640f : 836f;
         var r = new Rect((_ui.Width - width) * 0.5f, _ui.Height - 118f, width, 60f);
         _ui.Panel(r);
 
         string problem = _app.Problem;
-        _ui.Label(new Rect(r.x + 18f, r.y + 6f, width - (holding ? 380f : 532f), 48f),
+        _ui.Label(new Rect(r.x + 18f, r.y + 6f, width - (holding ? 380f : 608f), 48f),
                   (holding ? "Đang cầm: " : "") + _app.SelectedName + (problem != "" ? "\n" + problem : holding ? "\nBấm vào sàn để đặt" : ""),
                   15, problem != "" ? new Color(1f, 0.6f, 0.5f, 1f) : DesktopUi.TextColor, TextAnchor.MiddleLeft, true);
 
         bool free = !_app.IsBusy;
-        float x = r.x + width - (holding ? 354f : 506f);
+        float x = r.x + width - (holding ? 354f : 582f);
         Small(ref x, r.y, 104f, "Xoay trái", free, () => _app.Rotate(-1));
         Small(ref x, r.y, 110f, "Xoay phải", free, () => _app.Rotate(1));
         if (holding) { Small(ref x, r.y, 100f, "Hủy", true, _app.CancelHolding, DesktopUi.DangerColor); return; }
         Small(ref x, r.y, 100f, "Đổi mẫu", free, _app.ReplaceSelected);
+        Small(ref x, r.y, 68f, "Màu", free, _app.OpenColors);
         Small(ref x, r.y, 60f, "Xóa", free, _app.DeleteSelected, DesktopUi.DangerColor);
         Small(ref x, r.y, 84f, "Bỏ chọn", true, _app.ClearSelection);
     }

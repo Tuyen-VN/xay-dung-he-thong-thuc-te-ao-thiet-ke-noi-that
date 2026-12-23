@@ -12,13 +12,16 @@ public class DesktopDesignMenu : MonoBehaviour
     public bool IsOpen { get; private set; }
 
     private DesignSession _session;
+    private System.Action<string> _onLoad;
     private List<DesignRecord> _records = new List<DesignRecord>();
     private int _index;
     private bool _confirmDelete;
     private string _message; // kết quả của nút vừa bấm, trả về ở lần HandleKeys kế tiếp
 
-    public void Open(DesignSession session)
+    // onLoad: DesktopInteraction hỏi lưu phòng hiện tại trước rồi mới tải
+    public void Open(DesignSession session, System.Action<string> onLoad)
     {
+        _onLoad = onLoad;
         _session = session;
         _index = 0;
         Refresh();
@@ -58,7 +61,8 @@ public class DesktopDesignMenu : MonoBehaviour
     private string LoadSelected()
     {
         IsOpen = false;
-        return _session.Load(_records[_index].id);
+        _onLoad(_records[_index].id);
+        return null;
     }
 
     private string DeleteSelected()

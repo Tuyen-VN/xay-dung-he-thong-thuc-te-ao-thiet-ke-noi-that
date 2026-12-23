@@ -20,6 +20,7 @@ public class SavedDesign
 
     // Bản ghi đang mở lúc chụp lại phòng để hoàn tác. Không ghi ra tệp.
     [NonSerialized] public string openId;
+    [NonSerialized] public string savedState;
 }
 
 [Serializable]
@@ -31,4 +32,5 @@ public class SavedFurniture
     public string slotId;         // rỗng = đặt tự do
     public Vector3 localPosition; // tâm đáy của món, tính theo gốc phòng (m)
     public float rotationY;       // độ, tính theo hướng phòng
+    public string colors;         // màu đã đổi, rỗng = màu gốc (bản lưu cũ không có trường này)
 }

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 // ============================================================
@@ -18,6 +19,7 @@ public class DesignSession : MonoBehaviour
 
     // Bản ghi đang mở, null nếu phòng này chưa lưu lần nào
     private string _openId;
+    private string _savedState; // nội dung phòng ở lần lưu hoặc mở gần nhất
     public string OpenName { get; private set; }
 
     private void Awake()
@@ -38,17 +40,37 @@ public class DesignSession : MonoBehaviour
         _carried = null;
         var report = _builder.BuildFromSave(design);
         if (report.HasError) Debug.LogError("[Design] Không mang phòng sang được: " + report.error);
-        else SetOpen(design.openId, design.designName);
+        else SetOpen(design.openId, design.designName, design.savedState);
     }
 
     private void OnDestroy() { if (_builder != null) _builder.RoomBuilt -= OnRoomBuilt; }
 
     // Phòng mới thì chưa thuộc bản ghi nào. Load() sẽ gán lại sau khi dựng xong.
-    private void OnRoomBuilt(RoomContext room) { SetOpen(null, null); }
+    private void OnRoomBuilt(RoomContext room) { SetOpen(null, null, null); }
 
-    private void SetOpen(string id, string name)
+    // Phòng có thay đổi chưa lưu. Phòng trống vừa tạo thì không có gì để mất.
+    public bool HasUnsaved
+    {
+        get
+        {
+            if (_builder.Current == null || (_openId == null && _builder.Current.Placed.Count == 0)) return false;
+            return State() != _savedState;
+        }
+    }
+
+    // Làm tròn để sai số nhỏ sau khi dựng lại phòng không bị coi là thay đổi
+    private string State()
+    {
+        var design = Capture(_builder.Current, "");
+        return design.roomId + ";" + string.Join(";", design.furniture.Select(f =>
+            f.furnitureId + "/" + f.localPosition.x.ToString("0.00") + "/" + f.localPosition.z.ToString("0.00") + "/"
+            + Mathf.Round(f.rotationY) % 360f + "/" + f.colors));
+    }
+
+    private void SetOpen(string id, string name, string savedState)
     {
         _openId = id;
+        _savedState = savedState;
         OpenName = id != null ? name : null;
     }
 
@@ -60,6 +82,7 @@ public class DesignSession : MonoBehaviour
         if (_builder.Current == null) return null;
         var design = Capture(_builder.Current, OpenName);
         design.openId = _openId;
+        design.savedState = _savedState;
         return design;
     }
 
@@ -79,7 +102,7 @@ public class DesignSession : MonoBehaviour
         _undo.RemoveAt(_undo.Count - 1);
 
         var report = _builder.BuildFromSave(before, false);
-        if (!report.HasError) SetOpen(before.openId, before.designName);
+        if (!report.HasError) SetOpen(before.openId, before.designName, before.savedState);
         return report.HasError ? "Không hoàn tác được: " + report.error
                                : "Đã hoàn tác. Còn " + _undo.Count + " bước.";
     }
@@ -128,6 +151,7 @@ public class DesignSession : MonoBehaviour
         var design = Capture(_builder.Current, OpenName);
         string error;
         if (!DesignStorage.TryUpdate(_openId, design, out error)) return error;
+        _savedState = State();
         return "Đã lưu vào '" + OpenName + "' (" + design.furniture.Count + " món).";
     }
 
@@ -139,7 +163,7 @@ public class DesignSession : MonoBehaviour
         var design = Capture(_builder.Current, NextName());
         string id, error;
         if (!DesignStorage.TryAdd(design, out id, out error)) return error;
-        SetOpen(id, design.designName);
+        SetOpen(id, design.designName, State());
         return "Đã lưu bản mới '" + design.designName + "' (" + design.furniture.Count + " món).";
     }
 
@@ -153,7 +177,7 @@ public class DesignSession : MonoBehaviour
         var before = Snapshot();
         var report = _builder.BuildFromSave(design);
         if (report.HasError) return "Không tải được: " + report.error;
-        SetOpen(id, design.designName);
+        SetOpen(id, design.designName, State());
         Remember(before);
 
         Debug.Log("[Design]\n" + report.Summary());
@@ -165,7 +189,7 @@ public class DesignSession : MonoBehaviour
     {
         string error;
         if (!DesignStorage.TryDelete(record.id, out error)) return error;
-        if (record.id == _openId) SetOpen(null, null);
+        if (record.id == _openId) SetOpen(null, null, null);
         return "Đã xóa bản ghi '" + (record.design != null ? record.design.designName : record.id) + "'.";
     }
 
@@ -201,7 +225,8 @@ public class DesignSession : MonoBehaviour
                 furnitureName = pf.data.furnitureName,
                 slotId = pf.slot != null ? pf.slot.slotId : "",
                 localPosition = root.InverseTransformPoint(pf.FloorPosition),
-                rotationY = (Quaternion.Inverse(root.rotation) * pf.box.rotation).eulerAngles.y
+                rotationY = (Quaternion.Inverse(root.rotation) * pf.box.rotation).eulerAngles.y,
+                colors = pf.colors
             });
         }
         return design;

@@ -40,10 +40,11 @@ public class DesktopPromptPanel : MonoBehaviour
     }
 
     // Trả về câu đã gõ khi bấm Enter, ngược lại trả về null
-    public string HandleKeys()
+    // useKeyboard = false: bỏ qua bàn phím thật, dùng khi bàn phím đang điều khiển bộ giả lập VR
+    public string HandleKeys(bool useKeyboard = true)
     {
         // Bỏ các phím còn sót lại, để chữ T hoặc G dùng mở ô này không lọt vào câu
-        bool ignore = Time.frameCount <= _openedFrame + 1;
+        bool ignore = !useKeyboard || Time.frameCount <= _openedFrame + 1;
         if (_submit) return TakeText();
         while (Event.PopEvent(_event))
         {

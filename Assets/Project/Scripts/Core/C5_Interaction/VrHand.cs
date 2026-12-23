@@ -3,6 +3,7 @@ using UnityEngine.InputSystem.Controls;
 using UnityEngine.XR.Interaction.Toolkit.Inputs.Simulation;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Movement;
+using UnityEngine.XR.Interaction.Toolkit.Locomotion.Turning;
 
 // ============================================================
 // CORE 5 (VR): một tay cầm. Đọc nút và tia chỉ từ XR Interaction Toolkit, vẽ tia chỉ.
@@ -83,6 +84,22 @@ public class VrHand
         if (simulator == null) return;
         simulator.bodyTranslateMultiplier = settings.walkSpeed / simulator.translateXSpeed;
         simulator.rotateXSensitivity = simulator.rotateYSensitivity = SimulatorLook * settings.lookPercent * 0.01f;
+    }
+
+    // Cần gạt tay phải, trái âm phải dương. Bộ giả lập: phím J, L.
+    public static float StickX()
+    {
+        var controller = UnityEngine.InputSystem.XR.XRController.rightHand;
+        if (controller == null) return 0f;
+        var stick = controller.TryGetChildControl<Vector2Control>("thumbstick") ?? controller.TryGetChildControl<Vector2Control>("primary2DAxis");
+        return stick != null ? stick.ReadValue().x : 0f;
+    }
+
+    // Cần gạt phải bình thường dùng để xoay người. Lúc chọn màu thì tắt để không bị quay đi.
+    public static void EnableTurning(bool on)
+    {
+        foreach (var turn in Object.FindObjectsByType<SnapTurnProvider>(FindObjectsInactive.Include, FindObjectsSortMode.None)) turn.enabled = on;
+        foreach (var turn in Object.FindObjectsByType<ContinuousTurnProvider>(FindObjectsInactive.Include, FindObjectsSortMode.None)) turn.enabled = on;
     }
 
     public static bool IsSimulated { get { return XRInteractionSimulator.instance != null; } }

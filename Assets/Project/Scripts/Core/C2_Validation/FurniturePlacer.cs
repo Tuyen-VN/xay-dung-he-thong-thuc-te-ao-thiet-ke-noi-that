@@ -403,6 +403,7 @@ public class FurniturePlacer
         var pf = FurnitureSpawner.Spawn(data, root.TransformPoint(item.localPosition),
                                         root.rotation * Quaternion.Euler(0f, item.rotationY, 0f),
                                         slot != null ? slot.transform : root, MatchTier.Full);
+        if (!string.IsNullOrEmpty(item.colors)) FurniturePainter.Apply(pf, item.colors);
         if (slot != null)
         {
             slot.Occupy();

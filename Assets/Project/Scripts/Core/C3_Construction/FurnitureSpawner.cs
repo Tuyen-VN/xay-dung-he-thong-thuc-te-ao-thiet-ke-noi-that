@@ -7,6 +7,7 @@ public class PlacedFurniture : MonoBehaviour
     public FurnitureSlot slot;
     public MatchTier tier;
     public OrientedBox box; // hộp bao hiện tại (thế giới)
+    public string colors = ""; // màu người dùng đã đổi, rỗng = màu gốc. Chỉ FurniturePainter ghi vào đây.
 
     // Tâm đáy của món đồ, tức điểm chạm sàn
     public Vector3 FloorPosition { get { return box.center - Vector3.up * box.halfExtents.y; } }

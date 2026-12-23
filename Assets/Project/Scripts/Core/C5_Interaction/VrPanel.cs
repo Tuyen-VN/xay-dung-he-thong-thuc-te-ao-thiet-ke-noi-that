@@ -94,8 +94,42 @@ public class VrPanel : MonoBehaviour
         ShowRows(title, note, rows, DefaultRowHeight);
     }
 
-    // Mỗi hàng tự chia độ rộng theo weight. title = null: không có dòng tiêu đề.
-    public void ShowRows(string title, string note, List<Item[]> rows, float rowHeight)
+    // Vòng tròn chọn: nút 'center' ở giữa, các ô xếp quanh, ô 'current' to hơn và luôn nằm bên trái.
+    // side: cột nút phía trái bảng.
+    public void ShowRing(string title, string caption, List<Item> side, List<Item> ring, int current, Item center)
+    {
+        const float sideWidth = 300f, radius = 270f, small = 104f, big = 150f, middleSize = 150f;
+        Clear();
+        _height = Margin * 2f + TitleHeight + LineHeight + radius * 2f + big + 20f;
+        AddQuad(new Rect(0f, 0f, _width, _height), DesktopUi.PanelColor, 100);
+        AddText(title, new Rect(Margin, Margin, _width - Margin * 2f, TitleHeight - 12f), 46f, DesktopUi.TextColor, false);
+        AddText(caption, new Rect(Margin, Margin + TitleHeight, _width - Margin * 2f, LineHeight), 36f, DesktopUi.AccentColor, false);
+
+        float top = Margin + TitleHeight + LineHeight + 20f;
+        for (int i = 0; i < side.Count; i++)
+        {
+            var rect = new Rect(Margin, top + i * 78f, sideWidth, 68f);
+            _buttons.Add(new Button { rect = rect, item = side[i], mesh = AddQuad(rect, side[i].color, 101) });
+            AddText(side[i].text, new Rect(rect.x + 12f, rect.y, rect.width - 24f, rect.height), 34f, DesktopUi.TextColor, true);
+        }
+
+        var c = new Vector2((Margin + sideWidth + _width) * 0.5f, top + radius + big * 0.5f);
+        for (int i = 0; i < ring.Count; i++)
+        {
+            float size = i == current ? big : small;
+            float angle = (180f + (i - current) * 360f / ring.Count) / Mathf.Rad2Deg;
+            var rect = new Rect(c.x + Mathf.Cos(angle) * radius - size * 0.5f, c.y + Mathf.Sin(angle) * radius - size * 0.5f, size, size);
+            if (i == current) AddDisc(new Rect(rect.x - 8f, rect.y - 8f, size + 16f, size + 16f), DesktopUi.AccentColor, 100);
+            else AddDisc(new Rect(rect.x - 3f, rect.y - 3f, size + 6f, size + 6f), DesktopUi.SoftTextColor, 100); // viền để thấy ô màu đen
+            _buttons.Add(new Button { rect = rect, item = ring[i], mesh = AddDisc(rect, ring[i].color, 101) });
+            if (ring[i].text != "") AddText(ring[i].text, rect, 34f, DesktopUi.TextColor, true);
+        }
+        var middle = new Rect(c.x - middleSize * 0.5f, c.y - middleSize * 0.5f, middleSize, middleSize);
+        _buttons.Add(new Button { rect = middle, item = center, mesh = AddDisc(middle, center.color, 101) });
+        AddText(center.text, middle, 64f, DesktopUi.TextColor, true);
+    }
+
+    private void Clear()
     {
         if (_content != null)
         {
@@ -106,7 +140,12 @@ public class VrPanel : MonoBehaviour
         _content.SetParent(transform, false);
         _buttons.Clear();
         _hover = -1;
+    }
 
+    // Mỗi hàng tự chia độ rộng theo weight. title = null: không có dòng tiêu đề.
+    public void ShowRows(string title, string note, List<Item[]> rows, float rowHeight)
+    {
+        Clear();
         float inner = _width - Margin * 2f, gap = rowHeight < 70f ? 6f : Gap;
         var lines = Wrap(note, 34f, inner);
         _height = Margin * 2f + (title != null ? TitleHeight : 0f) + lines.Count * LineHeight + (lines.Count > 0 ? Gap : 0f)
@@ -139,11 +178,14 @@ public class VrPanel : MonoBehaviour
                     _buttons.Add(new Button { rect = rect, item = item, mesh = AddQuad(rect, item.color, 101) });
                 if (item.text != "")
                     AddText(item.text, new Rect(rect.x + 12f, rect.y, rect.width - 24f, rect.height), textSize,
-                            DesktopUi.TextColor, item.action != null);
+                            IsBright(item.color) ? new Color(0.1f, 0.1f, 0.12f, 1f) : DesktopUi.TextColor, item.action != null);
             }
             y += rowHeight + gap;
         }
     }
+
+    // Nền sáng thì chữ phải tối
+    private static bool IsBright(Color c) { return c.a > 0f && c.r * 0.3f + c.g * 0.59f + c.b * 0.11f > 0.6f; }
 
     // Tia có trúng bảng không. button = -1 nếu trúng nền.
     public bool Hit(Vector3 origin, Vector3 direction, out float distance, out int button)
@@ -191,15 +233,36 @@ public class VrPanel : MonoBehaviour
     }
 
     // ------------------------------------------------------------ Vẽ
+    private Mesh AddDisc(Rect r, Color color, int order)
+    {
+        const int Segments = 40;
+        var points = new Vector3[Segments + 1];
+        var triangles = new int[Segments * 3];
+        points[0] = new Vector3(r.x + r.width * 0.5f - _width * 0.5f, _height * 0.5f - r.y - r.height * 0.5f, 0f);
+        for (int i = 0; i < Segments; i++)
+        {
+            float angle = i * 360f / Segments / Mathf.Rad2Deg;
+            points[i + 1] = points[0] + new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f) * (r.width * 0.5f);
+            triangles[i * 3] = 0;
+            triangles[i * 3 + 1] = i + 1;
+            triangles[i * 3 + 2] = (i + 1) % Segments + 1;
+        }
+        return AddMesh(points, new Vector2[Segments + 1], triangles, color, order);
+    }
+
     private Mesh AddQuad(Rect r, Color color, int order)
     {
-        var go = new GameObject("Quad");
-        go.transform.SetParent(_content, false);
-        var mesh = new Mesh();
         float x0 = r.x - _width * 0.5f, x1 = x0 + r.width, y1 = _height * 0.5f - r.y, y0 = y1 - r.height;
-        mesh.vertices = new[] { new Vector3(x0, y0, 0f), new Vector3(x0, y1, 0f), new Vector3(x1, y1, 0f), new Vector3(x1, y0, 0f) };
-        mesh.uv = new[] { new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(1f, 0f) };
-        mesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+        return AddMesh(new[] { new Vector3(x0, y0, 0f), new Vector3(x0, y1, 0f), new Vector3(x1, y1, 0f), new Vector3(x1, y0, 0f) },
+                       new[] { new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(1f, 0f) },
+                       new[] { 0, 1, 2, 0, 2, 3 }, color, order);
+    }
+
+    private Mesh AddMesh(Vector3[] points, Vector2[] uv, int[] triangles, Color color, int order)
+    {
+        var go = new GameObject("Shape");
+        go.transform.SetParent(_content, false);
+        var mesh = new Mesh { vertices = points, uv = uv, triangles = triangles };
         SetColor(mesh, color);
         mesh.RecalculateBounds();
         go.AddComponent<MeshFilter>().sharedMesh = mesh;
@@ -209,7 +272,12 @@ public class VrPanel : MonoBehaviour
         return mesh;
     }
 
-    private static void SetColor(Mesh mesh, Color c) { mesh.colors = new[] { c, c, c, c }; }
+    private static void SetColor(Mesh mesh, Color c)
+    {
+        var colors = new Color[mesh.vertices.Length];
+        for (int i = 0; i < colors.Length; i++) colors[i] = c;
+        mesh.colors = colors;
+    }
 
     private void AddText(string text, Rect r, float size, Color color, bool centered)
     {
