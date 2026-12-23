@@ -32,20 +32,8 @@ public static class AIJsonParser
     public static bool TryParse(string raw, out DesignRequest result, out string error)
     {
         result = new DesignRequest();
-        error = null;
-
-        if (string.IsNullOrWhiteSpace(raw)) { error = "Chuỗi JSON rỗng."; return false; }
-
-        // AI hay bọc JSON trong ```json ... ``` hoặc kèm lời dẫn -> cắt lấy phần { ... }
-        int a = raw.IndexOf('{');
-        int b = raw.LastIndexOf('}');
-        if (a < 0 || b <= a) { error = "Không tìm thấy đối tượng JSON."; return false; }
-
         AiDesignDto dto;
-        try { dto = JsonUtility.FromJson<AiDesignDto>(raw.Substring(a, b - a + 1)); }
-        catch (Exception e) { error = "JSON sai cú pháp: " + e.Message; return false; }
-
-        if (dto == null) { error = "Không đọc được JSON."; return false; }
+        if (!TryRead(raw, out dto, out error)) return false;
 
         if (dto.room != null && dto.room.tags != null)
             foreach (var t in dto.room.tags)
@@ -91,7 +79,26 @@ public static class AIJsonParser
         return true;
     }
 
-    private static void Fill<T>(List<string> src, List<T> dst, string label, List<string> warnings, bool warn)
+    // Đọc JSON thô, dùng chung cho dựng phòng và chỉnh sửa phòng
+    internal static bool TryRead<T>(string raw, out T dto, out string error) where T : class
+    {
+        dto = null;
+        error = null;
+        if (string.IsNullOrWhiteSpace(raw)) { error = "Chuỗi JSON rỗng."; return false; }
+
+        // AI hay bọc JSON trong ```json ... ``` hoặc kèm lời dẫn -> cắt lấy phần { ... }
+        int a = raw.IndexOf('{');
+        int b = raw.LastIndexOf('}');
+        if (a < 0 || b <= a) { error = "Không tìm thấy đối tượng JSON."; return false; }
+
+        try { dto = JsonUtility.FromJson<T>(raw.Substring(a, b - a + 1)); }
+        catch (Exception e) { error = "JSON sai cú pháp: " + e.Message; return false; }
+
+        if (dto == null) error = "Không đọc được JSON.";
+        return dto != null;
+    }
+
+    internal static void Fill<T>(List<string> src, List<T> dst, string label, List<string> warnings, bool warn)
         where T : struct
     {
         if (src == null) return;
@@ -103,7 +110,7 @@ public static class AIJsonParser
         }
     }
 
-    private static bool TryEnum<T>(string s, out T value) where T : struct
+    internal static bool TryEnum<T>(string s, out T value) where T : struct
     {
         value = default(T);
         if (string.IsNullOrWhiteSpace(s)) return false;

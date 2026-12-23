@@ -61,7 +61,7 @@ public class RoomBuilder : MonoBehaviour
     }
 
     // Dựng lại phòng từ thiết kế đã lưu. Có lỗi thì trả về TRƯỚC khi dọn, nên phòng hiện tại không mất.
-    public RoomBuildReport BuildFromSave(SavedDesign design)
+    public RoomBuildReport BuildFromSave(SavedDesign design, bool moveViewer = true)
     {
         var report = new RoomBuildReport();
         if (catalog == null) { report.error = "Chưa gán InteriorCatalog."; return report; }
@@ -74,7 +74,8 @@ public class RoomBuilder : MonoBehaviour
         foreach (var item in design.furniture)
             Placer.Restore(item, report);
 
-        if (RoomBuilt != null) RoomBuilt(Current);
+        // Hoàn tác thì giữ nguyên chỗ đứng của người dùng
+        if (moveViewer && RoomBuilt != null) RoomBuilt(Current);
         return report;
     }
 

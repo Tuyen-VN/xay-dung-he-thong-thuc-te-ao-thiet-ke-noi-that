@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 
@@ -8,6 +8,8 @@ using UnityEngine;
 // ============================================================
 public class FurniturePlacer
 {
+    private const float MaxShift = 0.5f; // mét
+
     private readonly RoomContext _room;
     private readonly InteriorCatalog _catalog;
     private readonly PlacementValidator _validator;
@@ -149,7 +151,9 @@ public class FurniturePlacer
 
     // Thay 'old' bằng món khác tại đúng vị trí và hướng cũ.
     // Không vừa thì 'old' được giữ nguyên và replaced = null.
-    public ValidationResult Replace(PlacedFurniture old, FurnitureData data, out PlacedFurniture replaced)
+    // maxShift > 0: cho xê dịch tối đa bấy nhiêu mét để vừa chỗ. Món bị dời thì rời Slot.
+    public ValidationResult Replace(PlacedFurniture old, FurnitureData data, out PlacedFurniture replaced,
+                                    float maxShift = 0f)
     {
         replaced = null;
         int index = _room.Placed.IndexOf(old);
@@ -160,6 +164,8 @@ public class FurniturePlacer
         var pf = FurnitureSpawner.Spawn(data, old.FloorPosition, old.box.rotation,
                                         old.transform.parent, MatchTier.Full);
         var v = CheckFree(pf);
+        bool shifted = !v.ok && maxShift > 0f && Nudge(pf, maxShift);
+        if (shifted) v = ValidationResult.Ok;
         if (!v.ok)
         {
             FurnitureSpawner.Discard(pf);
@@ -171,8 +177,193 @@ public class FurniturePlacer
         pf.slot = old.slot;
         _room.Placed[index] = pf;
         FurnitureSpawner.Discard(old);
+        if (shifted) LeaveSlot(pf);
         replaced = pf;
         return v;
+    }
+
+    // ================= Theo yêu cầu chỉnh sửa của AI =================
+
+    // Thay 'old' bằng món cùng loại (hoặc loại khác nếu yêu cầu) khớp đủ phong cách, màu, chất liệu.
+    // Ở đây không nới điều kiện: người dùng xin giường cổ điển mà đưa giường hiện đại thì thà giữ món cũ.
+    // Ưu tiên món vừa đúng chỗ cũ. Không có thì cho xê dịch tối đa MaxShift mét.
+    public bool ReplaceMatching(PlacedFurniture old, FurnitureRequest req, out PlacedFurniture replaced, out string reason)
+    {
+        replaced = null;
+        bool anyWish = req.styles.Count + req.colors.Count + req.materials.Count > 0;
+
+        // Không nêu tiêu chí ("đổi giường khác đi") thì đi lần lượt như phím R
+        List<FurnitureData> options = !anyWish && req.category == old.data.category
+            ? AlternativesOf(old)
+            : FurnitureSelector.Rank(_catalog.furniture, req, d => d != old.data)
+                .Where(m => m.tier == MatchTier.Full).Select(m => m.data).ToList();
+
+        reason = "Catalog không có món khác đúng yêu cầu.";
+        foreach (float shift in new[] { 0f, MaxShift })
+            foreach (var data in options)
+            {
+                var v = Replace(old, data, out replaced, shift);
+                if (v.ok) return true;
+                reason = "'" + data.furnitureName + "' không vừa chỗ. " + v.reason;
+            }
+        return false;
+    }
+
+    // Thêm món: ưu tiên Slot trống, hết Slot thì tìm chỗ trống trong phòng.
+    public bool AddAnywhere(FurnitureRequest req, out PlacedFurniture added, out string note)
+    {
+        var report = new RoomBuildReport();
+        added = PlaceRequest(req, report);
+        note = report.entries[0].note;
+        if (added != null) return true;
+
+        var matches = FurnitureSelector.Rank(_catalog.furniture, req);
+        note = matches.Count == 0 ? "Catalog không có món loại này." : "Không còn chỗ trống đủ rộng.";
+        foreach (var m in matches)
+        {
+            added = BeginNew(m.data, _room.Room.transform.position, _room.Room.transform.rotation);
+            if (MoveToFreeSpot(added)) { note = m.Note; return true; }
+            Remove(added);
+        }
+        added = null;
+        return false;
+    }
+
+    // Thêm món cạnh một món đang có. Không đủ chỗ thì báo lý do, không tự đặt sang nơi khác.
+    public bool AddNear(FurnitureRequest req, PlacedFurniture target, PlaceSide side, Quaternion viewRotation,
+                        out PlacedFurniture added, out string note)
+    {
+        var matches = FurnitureSelector.Rank(_catalog.furniture, req);
+        note = matches.Count == 0 ? "Catalog không có món loại này."
+                                  : "Cạnh '" + target.data.furnitureName + "' không đủ chỗ trống.";
+        foreach (var m in matches)
+        {
+            added = BeginNew(m.data, target.FloorPosition, target.box.rotation);
+            foreach (var pose in NearbyPlacement.Poses(target, added, side, viewRotation))
+                if (Preview(added, pose.position, pose.rotation).ok) { note = m.Note; return true; }
+            Remove(added);
+        }
+        added = null;
+        return false;
+    }
+
+    // Thêm món vào điểm người dùng đánh dấu. Không vừa thì xê dịch tối đa MaxShift mét, vẫn không được thì báo lý do.
+    public bool AddAt(FurnitureRequest req, Vector3 point, Quaternion viewRotation,
+                      out PlacedFurniture added, out string note)
+    {
+        var matches = FurnitureSelector.Rank(_catalog.furniture, req);
+        note = "Catalog không có món loại này.";
+        string firstReason = null;
+        foreach (var m in matches)
+        {
+            added = BeginNew(m.data, point, _room.Room.transform.rotation);
+            var rotation = _room.Floor == null ? _room.Room.transform.rotation
+                : PointPlacement.PreferredRotation(_room, FloorArea(), added, point, viewRotation);
+
+            // Thử hướng hợp lý nhất trước, rồi tới hướng xoay ngang
+            for (int turn = 0; turn < 2; turn++)
+            {
+                var r = Quaternion.Euler(0f, turn * 90f, 0f) * rotation;
+                var v = Preview(added, point, r);
+                if (firstReason == null) firstReason = v.reason;
+                if (v.ok || Nudge(added, MaxShift))
+                {
+                    float shift = (added.FloorPosition - point).magnitude;
+                    note = (m.Note + (shift > 0.01f ? " Lệch " + shift.ToString("0.00") + " m để vừa chỗ." : "")).Trim();
+                    return true;
+                }
+            }
+            Remove(added);
+        }
+        if (firstReason != null) note = "Chỗ đánh dấu không đủ rộng. " + firstReason;
+        added = null;
+        return false;
+    }
+
+    // Tìm chỗ trống: lưng dựa tường, xa các món khác nhất. Không có thì tìm ở giữa phòng.
+    private bool MoveToFreeSpot(PlacedFurniture pf)
+    {
+        const float Step = 0.25f;
+        const float WallGap = 0.13f; // tường lấn vào trong mép sàn tới 12 cm
+        if (_room.Floor == null) return CheckFree(pf).ok;
+
+        var area = FloorArea();
+        float minX = area.xMin, maxX = area.xMax, minZ = area.yMin, maxZ = area.yMax;
+        float halfW = pf.box.halfExtents.x, back = pf.box.halfExtents.z + WallGap;
+
+        bool found = false;
+        float bestDistance = 0f;
+        Vector3 bestPosition = Vector3.zero;
+        float bestYaw = 0f;
+
+        for (int wall = 0; wall < 4; wall++)
+        {
+            bool alongX = wall < 2; // 0: tường -Z, 1: tường +Z, 2: tường -X, 3: tường +X
+            float yaw = wall == 0 ? 0f : wall == 1 ? 180f : wall == 2 ? 90f : 270f;
+            float from = (alongX ? minX : minZ) + halfW + WallGap;
+            float to = (alongX ? maxX : maxZ) - halfW - WallGap;
+            for (float t = from; t <= to; t += Step)
+            {
+                var p = wall == 0 ? new Vector3(t, 0f, minZ + back)
+                      : wall == 1 ? new Vector3(t, 0f, maxZ - back)
+                      : wall == 2 ? new Vector3(minX + back, 0f, t)
+                                  : new Vector3(maxX - back, 0f, t);
+                if (!TryPose(pf, p, yaw)) continue;
+
+                float d = DistanceToOthers(pf);
+                if (found && d <= bestDistance) continue;
+                found = true;
+                bestDistance = d;
+                bestPosition = p;
+                bestYaw = yaw;
+            }
+        }
+        if (found) return TryPose(pf, bestPosition, bestYaw);
+
+        for (float x = minX + Step; x < maxX; x += Step)
+            for (float z = minZ + Step; z < maxZ; z += Step)
+                if (TryPose(pf, new Vector3(x, 0f, z), 0f) || TryPose(pf, new Vector3(x, 0f, z), 90f)) return true;
+        return false;
+    }
+
+    // Hình chữ nhật sàn trong tọa độ của phòng: x là trục X, y là trục Z
+    private Rect FloorArea()
+    {
+        var root = _room.Room.transform;
+        var floor = _room.Floor.localBounds;
+        var a = root.InverseTransformPoint(_room.Floor.transform.TransformPoint(floor.min));
+        var b = root.InverseTransformPoint(_room.Floor.transform.TransformPoint(floor.max));
+        return Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.z, b.z), Mathf.Max(a.x, b.x), Mathf.Max(a.z, b.z));
+    }
+
+    // Xê dịch món tới chỗ trống gần nhất quanh vị trí hiện tại, giữ nguyên hướng
+    private bool Nudge(PlacedFurniture pf, float maxShift)
+    {
+        const float Step = 0.05f;
+        const int Directions = 16;
+        var start = pf.FloorPosition;
+        var rotation = pf.box.rotation;
+        for (float r = Step; r <= maxShift + 0.001f; r += Step)
+            for (int i = 0; i < Directions; i++)
+            {
+                var offset = Quaternion.Euler(0f, i * 360f / Directions, 0f) * new Vector3(r, 0f, 0f);
+                if (Preview(pf, start + offset, rotation).ok) return true;
+            }
+        return false;
+    }
+
+    private bool TryPose(PlacedFurniture pf, Vector3 localPosition, float yaw)
+    {
+        var root = _room.Room.transform;
+        return Preview(pf, root.TransformPoint(localPosition), root.rotation * Quaternion.Euler(0f, yaw, 0f)).ok;
+    }
+
+    private float DistanceToOthers(PlacedFurniture pf)
+    {
+        float min = float.MaxValue;
+        foreach (var other in _room.Placed)
+            if (other != pf) min = Mathf.Min(min, (other.FloorPosition - pf.FloorPosition).magnitude);
+        return min;
     }
 
     // Đặt lại một món từ thiết kế đã lưu, đúng vị trí và góc xoay cũ.

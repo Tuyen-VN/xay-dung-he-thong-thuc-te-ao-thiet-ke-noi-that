@@ -16,23 +16,21 @@ public class AiReply
 // ============================================================
 public interface IDesignAi
 {
-    IEnumerator Send(string userText, InteriorCatalog catalog, Action<AiReply> done);
+    IEnumerator Send(string requestJson, Action<AiReply> done);
     void Cancel();
 }
 
 // Trả lời mẫu, không cần mạng và API key. Dùng để thử luồng AI.
 public class SampleDesignAi : IDesignAi
 {
-    public IEnumerator Send(string userText, InteriorCatalog catalog, Action<AiReply> done)
+    private readonly string _json;
+
+    public SampleDesignAi(string json) { _json = json; }
+
+    public IEnumerator Send(string requestJson, Action<AiReply> done)
     {
         yield return new WaitForSeconds(1f);
-        done(new AiReply
-        {
-            json = "{\"room\":{\"tags\":[\"bedroom\"]},\"furniture\":["
-                 + "{\"category\":\"Bed\",\"styles\":[\"Classic\"],\"count\":1},"
-                 + "{\"category\":\"Wardrobe\",\"count\":1},{\"category\":\"Desk\",\"count\":1},"
-                 + "{\"category\":\"Chair\",\"count\":1}],\"unsupported\":[\"đèn ngủ\"]}"
-        });
+        done(new AiReply { json = _json });
     }
 
     public void Cancel() { }
@@ -55,9 +53,9 @@ public class GeminiDesignAi : IDesignAi
 
     public void Cancel() { if (_request != null) _request.Abort(); }
 
-    public IEnumerator Send(string userText, InteriorCatalog catalog, Action<AiReply> done)
+    public IEnumerator Send(string requestJson, Action<AiReply> done)
     {
-        byte[] body = Encoding.UTF8.GetBytes(AiPrompt.BuildRequestJson(userText, catalog));
+        byte[] body = Encoding.UTF8.GetBytes(requestJson);
 
         // Máy chủ quá tải (5xx) thường hết sau vài giây nên thử lại một lần
         for (int attempt = 0; ; attempt++)

@@ -1,10 +1,12 @@
 ﻿using System;
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 
 // ============================================================
 // CORE 4 -> 5: Điều phối luồng AI Design.
-// Câu mô tả -> AI trả JSON -> AIJsonParser kiểm tra -> RoomBuilder dựng phòng.
+// Phòng mới: câu mô tả -> AI trả JSON -> AIJsonParser kiểm tra -> RoomBuilder dựng phòng.
+// Sửa phòng: câu yêu cầu + danh sách món -> AI trả lệnh -> AiEditExecutor -> FurniturePlacer.
 // Chỉ dọn phòng cũ khi đã có JSON hợp lệ, nên AI lỗi thì phòng hiện tại còn nguyên.
 // ============================================================
 [RequireComponent(typeof(RoomBuilder))]
@@ -26,13 +28,31 @@ public class AiDesignController : MonoBehaviour
 
     private void Awake() { _builder = GetComponent<RoomBuilder>(); }
 
+    // Dựng phòng mới từ câu mô tả
     public void Submit(string userText, Action<string> say)
     {
-        if (IsBusy) { say("AI đang xử lý yêu cầu trước."); return; }
-        if (string.IsNullOrWhiteSpace(userText)) { say("Chưa nhập mô tả."); return; }
         if (_builder.catalog == null) { say("Chưa gán InteriorCatalog."); return; }
+        const string Sample = "{\"room\":{\"tags\":[\"bedroom\"]},\"furniture\":["
+            + "{\"category\":\"Bed\",\"styles\":[\"Classic\"],\"count\":1},{\"category\":\"Wardrobe\",\"count\":1},"
+            + "{\"category\":\"Desk\",\"count\":1},{\"category\":\"Chair\",\"count\":1}],\"unsupported\":[\"đèn ngủ\"]}";
+        Begin(userText, t => AiPrompt.ForNewRoom(t, _builder.catalog), Sample, ApplyNewRoom, say);
+    }
 
-        if (useSampleReply) _ai = new SampleDesignAi();
+    // Sửa phòng đang có. 'context' cho biết người dùng đang chọn món nào, đứng đâu, đánh dấu chỗ nào.
+    public void SubmitEdit(string userText, EditContext context, Action<string> say)
+    {
+        if (_builder.Current == null) { say("Chưa có phòng để sửa."); return; }
+        var index = new RoomIndex(_builder.Current, context);
+        Begin(userText, t => AiPrompt.ForEdit(t, index.Description, _builder.catalog), index.SampleCommands(), json => ApplyEdit(json, index, context), say);
+    }
+
+    private void Begin(string userText, Func<string, string> buildRequest, string sample,
+                       Func<string, string> apply, Action<string> say)
+    {
+        if (IsBusy) { say("AI đang xử lý yêu cầu trước."); return; }
+        if (string.IsNullOrWhiteSpace(userText)) { say("Chưa nhập yêu cầu."); return; }
+
+        if (useSampleReply) _ai = new SampleDesignAi(sample);
         else
         {
             string key = LoadKey();
@@ -40,9 +60,10 @@ public class AiDesignController : MonoBehaviour
             _ai = new GeminiDesignAi(model.Trim(), key);
         }
 
+        Debug.Log("[AI] Yêu cầu: " + userText.Trim());
         IsBusy = true;
-        say("AI đang xử lý... (Esc: hủy)");
-        StartCoroutine(Run(userText.Trim(), ++_ticket, say));
+        say((useSampleReply ? "[CÂU TRẢ LỜI MẪU] " : "") + "AI đang xử lý... (Esc: hủy)");
+        StartCoroutine(Run(buildRequest(userText.Trim()), ++_ticket, apply, say));
     }
 
     public void Cancel()
@@ -53,32 +74,69 @@ public class AiDesignController : MonoBehaviour
         _ai.Cancel();
     }
 
-    private IEnumerator Run(string userText, int ticket, Action<string> say)
+    private IEnumerator Run(string requestJson, int ticket, Func<string, string> apply, Action<string> say)
     {
         AiReply reply = null;
-        yield return _ai.Send(userText, _builder.catalog, r => reply = r);
+        yield return _ai.Send(requestJson, r => reply = r);
 
         if (ticket != _ticket) yield break; // đã hủy
         IsBusy = false;
-        say(Apply(reply));
+        if (reply == null) say("AI không trả lời.");
+        else if (reply.error != null) say(reply.error);
+        else
+        {
+            Debug.Log((useSampleReply ? "[AI] JSON MẪU (chưa gọi Gemini):\n" : "[AI] JSON nhận được từ " + model + ":\n") + reply.json);
+            say(apply(reply.json));
+        }
     }
 
-    private string Apply(AiReply reply)
+    private string ApplyNewRoom(string json)
     {
-        if (reply == null) return "AI không trả lời.";
-        if (reply.error != null) return reply.error;
-
-        Debug.Log("[AI] JSON nhận được:\n" + reply.json);
         DesignRequest design;
         string error;
-        if (!AIJsonParser.TryParse(reply.json, out design, out error)) return error;
+        if (!AIJsonParser.TryParse(json, out design, out error)) return error;
+        foreach (var r in design.furniture) AddNote(design.warnings, r);
 
+        var session = GetComponent<DesignSession>();
+        var before = session != null ? session.Snapshot() : null;
         var report = _builder.Build(design);
+        if (session != null) session.Remember(before);
+
         Debug.Log("[AI]\n" + report.Summary());
         if (report.HasError) return report.error;
 
         string text = "AI đã dựng phòng: " + report.OkCount() + "/" + report.entries.Count + " món.";
         return report.FailCount() > 0 || report.warnings.Count > 0 ? text + " Xem Console để biết chi tiết." : text;
+    }
+
+    private void AddNote(List<string> notes, FurnitureRequest request)
+    {
+        string note = FurnitureSelector.UseAvailableCategory(_builder.catalog.furniture, request);
+        if (note != null && !notes.Contains(note)) notes.Add(note);
+    }
+
+    private string ApplyEdit(string json, RoomIndex index, EditContext context)
+    {
+        EditPlan plan;
+        string error;
+        if (!AiEditParser.TryParse(json, out plan, out error)) return error;
+        foreach (var c in plan.commands)
+            if (!c.sameCategory) AddNote(plan.notes, c.request);
+
+        var session = GetComponent<DesignSession>();
+        var before = session != null ? session.Snapshot() : null;
+        var result = AiEditExecutor.Run(plan, index, _builder.Placer);
+        if (result.done > 0 && session != null) session.Remember(before);
+        if (result.markUsed && context.markUsed != null) context.markUsed();
+
+        Debug.Log("[AI] Đã làm " + result.done + "/" + plan.commands.Count + " lệnh.\n  " + string.Join("\n  ", result.lines)
+                  + (plan.notes.Count > 0 ? "\n  [GHI CHÚ] " + string.Join(" ", plan.notes) : ""));
+
+        string text = "AI đã sửa " + result.done + "/" + plan.commands.Count + " việc.";
+        if (result.done > 0) text += " (U: hoàn tác)";
+        if (result.firstFailure != null) text += " " + result.firstFailure;
+        else if (plan.notes.Count > 0) text += " " + plan.notes[0];
+        return text;
     }
 
     private static string LoadKey()

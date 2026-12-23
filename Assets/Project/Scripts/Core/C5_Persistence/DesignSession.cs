@@ -1,4 +1,5 @@
-using System;
+﻿using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 // ============================================================
@@ -10,10 +11,40 @@ public class DesignSession : MonoBehaviour
 {
     private const string NamePrefix = "Thiết kế ";
 
+    private const int MaxUndo = 30;
+
     private RoomBuilder _builder;
+    private readonly List<SavedDesign> _undo = new List<SavedDesign>();
 
     private void Awake() { _builder = GetComponent<RoomBuilder>(); }
 
+    // ------------------------------------------------------------ Hoàn tác
+    // Cách dùng: chụp lại phòng TRƯỚC khi sửa, sửa thành công thì gọi Remember().
+    // Mỗi bản chụp chỉ là danh sách món và tọa độ, giống bản ghi đã lưu.
+    public SavedDesign Snapshot()
+    {
+        return _builder.Current != null ? Capture(_builder.Current, "") : null;
+    }
+
+    public void Remember(SavedDesign before)
+    {
+        if (before == null) return;
+        _undo.Add(before);
+        if (_undo.Count > MaxUndo) _undo.RemoveAt(0);
+    }
+
+    public string Undo()
+    {
+        if (_undo.Count == 0) return "Không còn gì để hoàn tác.";
+        var before = _undo[_undo.Count - 1];
+        _undo.RemoveAt(_undo.Count - 1);
+
+        var report = _builder.BuildFromSave(before, false);
+        return report.HasError ? "Không hoàn tác được: " + report.error
+                               : "Đã hoàn tác. Còn " + _undo.Count + " bước.";
+    }
+
+    // ------------------------------------------------------------ Bản ghi
     // Các hàm dưới đây trả về câu thông báo cho người dùng.
 
     // Luôn tạo bản ghi mới, không đụng tới các bản đã lưu
@@ -34,8 +65,10 @@ public class DesignSession : MonoBehaviour
         string error;
         if (!DesignStorage.TryLoad(id, out design, out error)) return error;
 
+        var before = Snapshot();
         var report = _builder.BuildFromSave(design);
         if (report.HasError) return "Không tải được: " + report.error;
+        Remember(before);
 
         Debug.Log("[Design]\n" + report.Summary());
         string text = "Đã tải '" + design.designName + "' (" + report.OkCount() + "/" + report.entries.Count + " món).";

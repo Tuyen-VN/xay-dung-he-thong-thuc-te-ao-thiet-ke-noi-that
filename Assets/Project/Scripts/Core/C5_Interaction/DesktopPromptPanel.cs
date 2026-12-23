@@ -12,12 +12,15 @@ public class DesktopPromptPanel : MonoBehaviour
 
     public bool IsOpen { get; private set; }
 
+    private string _title = "";
     private string _text = "";
     private int _openedFrame;
     private readonly Event _event = new Event();
 
-    public void Open()
+    public void Open(string title)
     {
+        if (title != _title) _text = ""; // đổi loại yêu cầu thì bỏ câu đang gõ dở
+        _title = title;
         IsOpen = true;
         _openedFrame = Time.frameCount;
     }
@@ -25,7 +28,7 @@ public class DesktopPromptPanel : MonoBehaviour
     // Trả về câu đã gõ khi bấm Enter, ngược lại trả về null
     public string HandleKeys()
     {
-        // Bỏ các phím còn sót lại, để chữ T dùng mở ô này không lọt vào câu
+        // Bỏ các phím còn sót lại, để chữ T hoặc G dùng mở ô này không lọt vào câu
         bool ignore = Time.frameCount <= _openedFrame + 1;
         while (Event.PopEvent(_event))
         {
@@ -67,7 +70,7 @@ public class DesktopPromptPanel : MonoBehaviour
         var style = new GUIStyle(GUI.skin.label) { wordWrap = true };
         GUI.Box(new Rect(10, 130, 480, 170), "");
         GUI.Label(new Rect(20, 135, 465, 160),
-            "MÔ TẢ CĂN PHÒNG BẠN MUỐN\nEnter: gửi   Esc: đóng   Phòng hiện tại nếu chưa lưu (F5) sẽ được thay.\n\n> "
+            _title + "\nEnter: gửi   Esc: đóng\n\n> "
             + _text + (Time.unscaledTime % 1f < 0.5f ? "|" : ""), style);
     }
 }

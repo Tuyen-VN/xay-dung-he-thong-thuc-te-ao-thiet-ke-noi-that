@@ -279,7 +279,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::InteriorBuildController
   builder: {fileID: 317557684}
-  buildOnStart: 1
+  buildOnStart: 0
   aiJson: "{\r\n  \"room\": { \"tags\": [\"bedroom\", \"modern\"] },\r\n  \"furniture\":
     [\r\n    { \"category\": \"Bed\" },\r\n    { \"category\": \"Wardrobe\" },\r\n   
     { \"category\": \"Desk\" },\r\n    { \"category\": \"Chair\" }\r\n  ]\r\n}"
@@ -349,7 +349,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::AiDesignController
   model: gemini-3.5-flash-lite
-  useSampleReply: 1
+  useSampleReply: 0
 --- !u!1 &961739749
 GameObject:
   m_ObjectHideFlags: 0

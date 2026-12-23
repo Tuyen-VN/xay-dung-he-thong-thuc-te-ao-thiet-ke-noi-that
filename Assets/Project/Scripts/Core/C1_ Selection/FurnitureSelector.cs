@@ -62,6 +62,33 @@ public static class FurnitureSelector
         return result.OrderBy(m => (int)m.tier).ToList();
     }
 
+    // Catalog không có món nào thuộc loại yêu cầu thì đổi sang loại gần nghĩa nhất.
+    // Trả về câu ghi chú nếu có đổi, ngược lại trả về null.
+    public static string UseAvailableCategory(List<FurnitureData> items, FurnitureRequest r)
+    {
+        if (HasCategory(items, r.category)) return null;
+
+        FurnitureCategory other;
+        switch (r.category)
+        {
+            case FurnitureCategory.Table: other = FurnitureCategory.Desk; break;
+            case FurnitureCategory.Desk: other = FurnitureCategory.Table; break;
+            case FurnitureCategory.Cabinet: other = FurnitureCategory.Wardrobe; break;
+            case FurnitureCategory.Wardrobe: other = FurnitureCategory.Cabinet; break;
+            default: return null;
+        }
+        if (!HasCategory(items, other)) return null;
+
+        string note = "Catalog không có " + r.category + ", dùng " + other + " thay thế.";
+        r.category = other;
+        return note;
+    }
+
+    public static bool HasCategory(List<FurnitureData> items, FurnitureCategory category)
+    {
+        return items.Any(i => i != null && i.furniturePrefab != null && i.category == category);
+    }
+
     private static bool Matches(FurnitureData i, FurnitureRequest r, MatchTier tier)
     {
         bool style = tier == MatchTier.Full;
