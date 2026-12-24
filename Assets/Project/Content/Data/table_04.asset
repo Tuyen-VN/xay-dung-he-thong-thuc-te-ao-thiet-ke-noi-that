@@ -1,0 +1,24 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 07e793009073aed47b07454d55333509, type: 3}
+  m_Name: table_04
+  m_EditorClassIdentifier: Assembly-CSharp::FurnitureData
+  furnitureId: table_04
+  furnitureName: "B\xE0n tr\xE0 vu\xF4ng tr\u1EAFng"
+  category: 5
+  styles: 0100000000000000
+  materials: 00000000
+  colors: 00000000
+  width: 0.8
+  depth: 0.8
+  height: 0.4
+  furniturePrefab: {fileID: 5330851665618077001, guid: 1c7ee530ce6cc954589f25a683c3d4b1, type: 3}

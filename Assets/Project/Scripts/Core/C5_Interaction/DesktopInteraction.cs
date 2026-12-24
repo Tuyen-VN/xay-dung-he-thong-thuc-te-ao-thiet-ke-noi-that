@@ -32,12 +32,6 @@ public class DesktopInteraction : MonoBehaviour
     private const string NewRoomTitle = "Bạn muốn căn phòng như thế nào?";
     private const string EditTitle = "Bạn muốn sửa gì trong phòng này?";
 
-    private static readonly List<string> NewRoomExamples = new List<string>
-    {
-        "Phòng ngủ có giường, tủ, bàn và ghế", "Phòng ngủ chỉ cần giường và tủ",
-        "Phòng ngủ kiểu cổ điển", "Tạo một căn phòng trống"
-    };
-
     private RoomBuilder _builder;
     private DesignSession _session;
     private DesktopDesignMenu _menu;
@@ -87,6 +81,7 @@ public class DesktopInteraction : MonoBehaviour
     public bool IsDeciding { get { return _session.Proposal != null; } }
     public bool IsPainting { get { return _colors.IsOpen; } }
     public bool IsHolding { get { return _mode == Mode.Carrying; } }
+    public PlacedFurniture HeldItem { get { return _mode != Mode.Idle ? _selected : null; } }
     public bool HasMark { get { return _marker.HasPoint; } }
     public bool CanUndo { get { return _session.CanUndo; } }
     public string OpenName { get { return _session.OpenName; } }
@@ -462,21 +457,10 @@ public class DesktopInteraction : MonoBehaviour
         _editing = editing;
         bool answering = editing && !string.IsNullOrEmpty(_ai.PendingQuestion);
         _prompt.Open(answering ? "AI hỏi: " + _ai.PendingQuestion : editing ? EditTitle : NewRoomTitle,
-                     _ai.LastFailed && _lastEditing == editing ? _lastText : "", editing ? EditExamples() : NewRoomExamples);
+                     _ai.LastFailed && _lastEditing == editing ? _lastText : "", editing ? AiSuggestions.ForEdit(_builder.Current, _selected, _marker.HasPoint) : AiSuggestions.ForNewRoom(_builder.catalog));
     }
 
     // Gợi ý theo những gì người dùng đang chỉ vào
-    private List<string> EditExamples()
-    {
-        if (_selected != null)
-            return _marker.HasPoint
-                ? new List<string> { "Dời cái này ra đây", "Xoay cái này 45 độ", "Đổi cái này sang mẫu khác", "Đặt cái ghế ở đây" }
-                : new List<string> { "Dời cái này ra góc phòng", "Xoay cái này 45 độ", "Đổi cái này sang mẫu khác", "Đặt cái ghế cạnh cái này" };
-        return _marker.HasPoint
-            ? new List<string> { "Đặt cái ghế ở đây", "Đặt cái tủ ở đây", "Thêm một bộ bàn ghế ở đây", "Đặt cái giường ở đây" }
-            : new List<string> { "Thêm một bộ bàn ghế ở góc phòng", "Đổi giường sang kiểu cổ điển", "Xoay tủ 90 độ", "Xóa hết ghế" };
-    }
-
     // ------------------------------------------------------------ Bảng chọn (luồng Manual)
     public void OpenRoomList() { LeaveRoom("sang phòng mới", ShowRoomList); }
 
@@ -620,37 +604,14 @@ public class DesktopInteraction : MonoBehaviour
             });
     }
 
-    // Thử lần lượt các món cùng loại, dừng ở món đầu tiên vừa chỗ
-    public void ReplaceSelected()
+    // Đổi sang mẫu khác cùng loại: mẫu kế tiếp, lớn hơn hoặc nhỏ hơn
+    public void ReplaceSelected() { ReplaceSelected(SizeWish.Any); }
+
+    public void ReplaceSelected(SizeWish size)
     {
-        var options = Placer.AlternativesOf(_selected);
-        if (options.Count == 0) { Say("Catalog không có món khác cùng loại."); return; }
-
-        string reason = "";
-        var before = _session.Snapshot();
-        foreach (var data in options)
-        {
-            PlacedFurniture replaced;
-            var v = Placer.Replace(_selected, data, out replaced);
-            if (v.ok)
-            {
-                _session.Remember(before);
-                Say("Đã thay: " + Label(_selected) + " -> " + data.furnitureName);
-                _selected = replaced;
-                return;
-            }
-            reason = "'" + data.furnitureName + "': " + v.reason;
-        }
-
-        // Không món nào vừa sẵn: thử dời đồ xung quanh rồi hỏi người dùng
-        var proposal = new ChangeProposal();
-        if (proposal.TryReplace(_selected, options, _builder.Current, Placer, out reason))
-        {
-            _session.Propose(proposal, before, before, false);
-            Say("Cần dời đồ xung quanh để đổi món, hãy chọn Chấp nhận hoặc Từ chối.");
-            return;
-        }
-        Say("Không thay được, giữ món cũ. " + reason);
+        string message;
+        _selected = _session.Swap(_selected, size, out message);
+        Say(message);
     }
 
     private void Deselect()

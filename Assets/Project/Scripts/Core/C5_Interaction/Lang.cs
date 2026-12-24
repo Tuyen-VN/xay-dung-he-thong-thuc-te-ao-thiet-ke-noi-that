@@ -1,0 +1,573 @@
+﻿using System.Collections.Generic;
+using System.Text;
+using UnityEngine;
+
+// ============================================================
+// CORE 5: Ngôn ngữ giao diện, tiếng Việt hoặc tiếng Anh. Máy tính và VR dùng chung.
+// Mọi câu trong mã viết bằng tiếng Việt. Khi chọn tiếng Anh, DesktopUi và VrPanel gọi Show() ngay trước khi vẽ,
+// nên các lớp khác không cần biết đang dùng ngôn ngữ nào.
+// ============================================================
+public static class Lang
+{
+    private const string Key = "VirtualFurniture.English";
+    private const char RawMark = '\u200B'; // đứng đầu câu do người dùng gõ, để không bị dịch
+    private const int MaxCache = 2000;
+
+    private static bool? _english;
+    private static readonly Dictionary<string, string> Cache = new Dictionary<string, string>();
+    private static Dictionary<char, List<string>> _byFirst; // câu mẫu theo chữ cái đầu, câu dài đứng trước
+
+    public static bool IsEnglish
+    {
+        get
+        {
+            if (!_english.HasValue) _english = PlayerPrefs.GetInt(Key, 0) == 1;
+            return _english.Value;
+        }
+    }
+
+    public static void Set(bool english)
+    {
+        _english = english;
+        PlayerPrefs.SetInt(Key, english ? 1 : 0);
+        PlayerPrefs.Save();
+    }
+
+    // Câu người dùng gõ: luôn hiện đúng như đã gõ
+    public static string Raw(string text) { return RawMark + text; }
+
+    public static string Show(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return text;
+        if (text[0] == RawMark) return text.Substring(1);
+        if (!IsEnglish) return text;
+
+        string result;
+        if (Cache.TryGetValue(text, out result)) return result;
+        if (Cache.Count > MaxCache) Cache.Clear();
+        result = Translate(text);
+        Cache[text] = result;
+        return result;
+    }
+
+    // Đi từ trái sang phải, tại mỗi chỗ lấy câu mẫu dài nhất khớp được. Tên, số và phần không có trong bảng giữ nguyên.
+    private static string Translate(string text)
+    {
+        if (_byFirst == null) BuildIndex();
+        var sb = new StringBuilder();
+        for (int i = 0; i < text.Length;)
+        {
+            string found = null;
+            List<string> options;
+            if (_byFirst.TryGetValue(text[i], out options))
+                foreach (var option in options)
+                    if (Matches(text, i, option)) { found = option; break; }
+            if (found == null) { sb.Append(text[i++]); continue; }
+            sb.Append(Table[found]);
+            i += found.Length;
+        }
+        return sb.ToString().Replace("counter clockwise", "counterclockwise").Replace(" .", ".").Trim();
+    }
+
+    // Phải trùng trọn từ, để "Da" không khớp vào giữa "Dan"
+    private static bool Matches(string text, int start, string part)
+    {
+        if (string.CompareOrdinal(text, start, part, 0, part.Length) != 0) return false;
+        int end = start + part.Length;
+        bool left = start == 0 || !char.IsLetterOrDigit(part[0]) || !char.IsLetterOrDigit(text[start - 1]);
+        bool right = end == text.Length || !char.IsLetterOrDigit(part[part.Length - 1]) || !char.IsLetterOrDigit(text[end]);
+        return left && right;
+    }
+
+    private static void BuildIndex()
+    {
+        _byFirst = new Dictionary<char, List<string>>();
+        foreach (var part in Table.Keys)
+        {
+            List<string> list;
+            if (!_byFirst.TryGetValue(part[0], out list)) _byFirst[part[0]] = list = new List<string>();
+            list.Add(part);
+        }
+        foreach (var list in _byFirst.Values) list.Sort((a, b) => b.Length.CompareTo(a.Length));
+    }
+
+    private static readonly Dictionary<string, string> Table = new Dictionary<string, string>
+    {
+        // Trang chủ, thanh công cụ
+        { "Thiết kế và bố trí nội thất theo yêu cầu của bạn", "Design and arrange furniture the way you want" },
+        { "Nhờ AI thiết kế", "AI Design" },
+        { "Mô tả căn phòng bằng một câu, AI chọn và bố trí nội thất.", "Describe the room in one sentence. AI picks and places the furniture." },
+        { "Tự thiết kế", "Manual Design" },
+        { "Bắt đầu từ phòng trống, tự chọn và đặt từng món.", "Start from an empty room and place each item yourself." },
+        { "Thiết kế đã lưu", "Saved Designs" },
+        { "Mở lại, xem hoặc xóa các bản bạn đã lưu.", "Open, view or delete your saved designs." },
+        { "Quay lại phòng", "Back to room" },
+        { "Hướng dẫn sử dụng", "User guide" },
+        { "Hướng dẫn", "Help" },
+        { "Cài đặt điều khiển", "Control settings" },
+        { "Cài đặt", "Settings" },
+        { "Thoát", "Exit" },
+        { "Trang chủ", "Home" },
+        { "AI sửa phòng", "AI Edit" },
+        { "AI sửa", "AI Edit" },
+        { "Thêm đồ", "Add item" },
+        { "Lưu bản mới", "Save as new" },
+        { "Lưu", "Save" },
+        { "Bản đã lưu", "Saved" },
+        { "Hoàn tác", "Undo" },
+        { "Phòng chưa lưu", "Unsaved room" },
+        { "Ẩn bảng", "Hide panel" },
+
+        // Món đang chọn
+        { "Đang cầm:", "Holding:" },
+        { "Đang chọn:", "Selected:" },
+        { "đang chọn:", "selected:" },
+        { "Bấm vào sàn để đặt", "Click the floor to place it" },
+        { "Bấm chuột trái để đặt.", "Left-click to place it." },
+        { "Xoay trái", "Rotate left" },
+        { "Xoay phải", "Rotate right" },
+        { "Đổi mẫu", "Swap" },
+        { "Lớn hơn", "Larger" },
+        { "Nhỏ hơn", "Smaller" },
+        { "Đổi màu", "Color" },
+        { "Bỏ chọn", "Deselect" },
+        { "Xóa hẳn?", "Delete?" },
+        { "Xóa chữ", "Clear" },
+        { "Xóa", "Delete" },
+        { "Hủy", "Cancel" },
+        { "Bỏ dấu", "Clear mark" },
+        { "Đang có một chỗ đánh dấu trên sàn", "A spot is marked on the floor" },
+        { "Đang xoay:", "Rotating:" },
+        { "Đã xoay:", "Rotated:" },
+        { "Không xoay được:", "Cannot rotate:" },
+        { "Đã hủy, trả về chỗ cũ.", "Cancelled, moved back." },
+        { "Đã hủy yêu cầu AI.", "AI request cancelled." },
+        { "Đã hủy:", "Cancelled:" },
+        { "Đã dời:", "Moved:" },
+        { "Đã đặt:", "Placed:" },
+        { "Đã xóa:", "Deleted:" },
+        { "Chưa đặt được:", "Cannot place here:" },
+        { "Trả về chỗ cũ:", "Moved back:" },
+        { "Đã đánh dấu chỗ này. Bấm AI sửa phòng (G) rồi nói, ví dụ: đặt cái ghế ở đây.", "Spot marked. Press AI Edit (G) and say, for example: put a chair here." },
+        { "Đã đánh dấu chỗ này. Bấm AI sửa phòng (G) rồi nói, ví dụ: dời cái này ra đây.", "Spot marked. Press AI Edit (G) and say, for example: move this here." },
+        { "Đã đánh dấu chỗ này. Mở bảng để đặt đồ hoặc nhờ AI.", "Spot marked. Open the panel to add an item or ask AI." },
+        { "Đã bỏ điểm đánh dấu.", "Mark cleared." },
+        { "Chỗ đánh dấu không vừa, hãy chỉ tới chỗ khác.", "It does not fit at the marked spot. Point somewhere else." },
+        { "Va chạm với", "Collides with" },
+        { "Nằm ngoài phòng.", "Outside the room." },
+        { "Catalog không có món loại", "The catalog has no item of type" },
+        { "Catalog không có món khác cùng loại.", "The catalog has no other item of this type." },
+        { "Catalog không có món khác đúng yêu cầu.", "The catalog has no other item matching the request." },
+        { "Catalog không có món loại này.", "The catalog has no item of this type." },
+        { "Đây đã là mẫu lớn nhất trong loại này.", "This is already the largest one of its type." },
+        { "Đây đã là mẫu nhỏ nhất trong loại này.", "This is already the smallest one of its type." },
+        { "Đã thay:", "Swapped:" },
+        { "Không thay được, giữ món cũ.", "Cannot swap, keeping the current item." },
+        { "Cần dời đồ xung quanh để đổi món, hãy chọn Chấp nhận hoặc Từ chối.", "Nearby items must be moved for this swap. Choose Accept or Reject." },
+        { "Cần dời đồ xung quanh để đổi món", "Nearby items must be moved for this swap" },
+        { "Cần dời đồ để đổi món", "Items must be moved for this swap" },
+        { "Khung xanh: món mới.  Khung vàng: món bị dời.", "Green box: new item.  Yellow box: moved item." },
+        { "Chấp nhận", "Accept" },
+        { "Từ chối", "Reject" },
+        { "Đổi", "Change" },
+        { "Dời", "Move" },
+        { "thành", "to" },
+        { "thay đổi khác", "more changes" },
+        { "không vừa, kể cả khi dời các món xung quanh.", "does not fit, even after moving nearby items." },
+        { "không vừa chỗ.", "does not fit." },
+        { "Đã chấp nhận, đổi món và dời đồ xong.", "Accepted. The item was swapped and nearby items moved." },
+        { "Đã từ chối đổi món. Các việc khác trong câu vẫn giữ.", "Swap rejected. The other changes were kept." },
+        { "Đã từ chối, phòng giữ nguyên như cũ.", "Rejected. The room was not changed." },
+        { "Không trở về được phòng cũ:", "Cannot restore the previous room:" },
+
+        // Màu
+        { "Màu của", "Color of" },
+        { "lăn chuột để đổi", "scroll to change" },
+        { "lăn chuột hoặc J, L để đổi", "scroll or press J, L to change" },
+        { "gạt cần phải để đổi", "push the right stick to change" },
+        { "Mẫu này không đổi màu được.", "This model cannot be recolored." },
+        { "Giữ màu mới?", "Keep the new color?" },
+        { "Giữ màu mới", "Keep new color" },
+        { "đã thay đổi.", "has changed." },
+        { "Đã đổi màu", "Changed the color of" },
+        { "Bỏ, trả màu cũ", "Discard, restore old color" },
+        { "giữ như cũ.", "was kept." },
+        { "Cả món", "Whole item" },
+        { "Màu gốc", "Original color" },
+        { "Gốc", "Default" },
+        { "Trắng", "White" },
+        { "Kem", "Cream" },
+        { "Xám nhạt", "Light gray" },
+        { "Xám đậm", "Dark gray" },
+        { "Đen", "Black" },
+        { "Gỗ sáng", "Light wood" },
+        { "Gỗ nâu", "Brown wood" },
+        { "Gỗ óc chó", "Walnut" },
+        { "Đỏ đô", "Dark red" },
+        { "Xanh navy", "Navy" },
+        { "Xanh lá", "Green" },
+        { "Vàng", "Yellow" },
+        { "Phần", "Part" },
+        { "Gỗ sồi", "Oak" },
+        { "Gỗ trắng", "White wood" },
+        { "Vải", "Fabric" },
+        { "Da", "Leather" },
+        { "Chăn", "Blanket" },
+        { "Gối", "Pillow" },
+        { "Nệm", "Mattress" },
+        { "Chân", "Legs" },
+        { "Gỗ", "Wood" },
+        { "Kim loại", "Metal" },
+        { "Kính", "Glass" },
+
+        // Lưu, mở
+        { "Lưu trước khi", "Save before" },
+        { "dựng phòng mới", "building a new room" },
+        { "sang phòng mới", "opening a new room" },
+        { "mở bản khác", "opening another design" },
+        { "thoát", "exiting" },
+        { "Phòng này", "This room" },
+        { "có thay đổi chưa lưu.", "has unsaved changes." },
+        { "Lưu rồi tiếp tục", "Save and continue" },
+        { "Bỏ, không lưu", "Discard" },
+        { "Ở lại", "Stay" },
+        { "Chưa có phòng để lưu.", "There is no room to save." },
+        { "Đã lưu vào", "Saved to" },
+        { "Đã lưu bản mới", "Saved as new" },
+        { "Đã tải", "Loaded" },
+        { "Đã xóa bản ghi", "Deleted" },
+        { "Không tải được:", "Cannot load:" },
+        { "Xem Console để biết món bị thiếu.", "See the Console for missing items." },
+        { "Chưa có bản nào. Vào phòng rồi bấm Lưu.", "Nothing saved yet. Open a room and press Save." },
+        { "(bị hỏng)", "(damaged)" },
+        { "Không ghi được:", "Cannot write:" },
+        { "Không xóa được:", "Cannot delete:" },
+        { "Bản ghi không còn.", "This design no longer exists." },
+        { "Bản ghi bị hỏng:", "This design is damaged:" },
+        { "Bản ghi thiếu dữ liệu phòng.", "This design has no room data." },
+        { "Bản ghi thuộc phiên bản mới hơn", "This design was made by a newer version" },
+        { "Không còn gì để hoàn tác.", "Nothing to undo." },
+        { "Không hoàn tác được:", "Cannot undo:" },
+        { "Đã hoàn tác. Còn", "Undone. Steps left:" },
+        { "hoàn tác", "undo" },
+        { "bước.", "" },
+        { "Thiết kế", "Design" },
+        { "Danh sách trống.", "The list is empty." },
+        { "Đóng", "Close" },
+        { "Lên", "Up" },
+        { "Xuống", "Down" },
+        { "Trang trước", "Previous" },
+        { "Trang sau", "Next" },
+        { "Quay lại", "Back" },
+        { "Nút Thoát chỉ có tác dụng trong bản đã đóng gói. Trong Unity hãy bấm lại nút Play.", "Exit only works in the packaged app. In Unity, press Play again to stop." },
+
+        // Chọn phòng, chọn đồ
+        { "Chọn loại phòng", "Choose a room type" },
+        { "Chọn nội thất (rộng x sâu x cao, mét)", "Choose furniture (width x depth x height, meters)" },
+        { "Phòng trống đã sẵn sàng. Bấm Thêm đồ (Tab) hoặc AI sửa phòng (G).", "The empty room is ready. Press Add item (Tab) or AI Edit (G)." },
+        { "Phòng trống đã sẵn sàng. Mở bảng rồi chọn Thêm đồ.", "The empty room is ready. Open the panel and choose Add item." },
+        { "Đang ở trong phòng: bấm G để nhờ AI sửa. Muốn dựng phòng mới thì về Trang chủ.", "You are in a room: press G for AI Edit. Go Home to build a new room." },
+        { "Phòng đơn 1 giường 1 tủ 1 bộ bàn ghế", "Single bedroom: bed, wardrobe, desk and chair" },
+        { "Phòng khách", "Living room" },
+        { "Phòng ngủ", "Bedroom" },
+        { "Tất cả", "All" },
+        { "Giường", "Beds" },
+        { "Tủ", "Storage" },
+        { "Bàn", "Tables" },
+        { "Ghế", "Chairs" },
+        { "Giường đôi gỗ", "Wooden double bed" },
+        { "Giường đôi lớn", "Large double bed" },
+        { "Giường đơn nhỏ", "Small single bed" },
+        { "Giường đơn", "Single bed" },
+        { "Giường đôi", "Double bed" },
+        { "Bàn gỗ", "Wooden desk" },
+        { "Ghế văn phòng", "Office chair" },
+        { "Tủ gỗ", "Wooden wardrobe" },
+        { "Tủ cánh lùa trắng", "White sliding wardrobe" },
+        { "Tủ hai cánh gỗ sồi", "Oak two-door wardrobe" },
+        { "Tủ mở khung thép", "Open steel-frame wardrobe" },
+        { "Bàn trắng chân gỗ", "White desk with wooden legs" },
+        { "Bàn khung thép", "Steel-frame desk" },
+        { "Bàn cổ điển nhiều ngăn", "Classic desk with drawers" },
+        { "Ghế gỗ sồi", "Oak chair" },
+        { "Ghế bọc nệm xám", "Gray upholstered chair" },
+        { "Ghế khung thép", "Steel-frame chair" },
+        { "Sofa ba chỗ vải xám", "Gray three-seat sofa" },
+        { "Sofa hai chỗ màu be", "Beige two-seat sofa" },
+        { "Sofa ba chỗ da nâu", "Brown leather three-seat sofa" },
+        { "Sofa đơn xanh", "Blue armchair" },
+        { "Sofa góc chữ L xanh lá", "Green L-shaped sofa" },
+        { "Bàn trà gỗ sồi", "Oak coffee table" },
+        { "Bàn trà tròn óc chó", "Round walnut coffee table" },
+        { "Bàn trà mặt kính", "Glass coffee table" },
+        { "Bàn trà vuông trắng", "White square coffee table" },
+        { "Kệ tivi gỗ sồi", "Oak TV stand" },
+        { "Kệ tivi thấp trắng", "Low white TV stand" },
+        { "Kệ sách óc chó", "Walnut bookshelf" },
+        { "Tủ thấp chân thép", "Steel-leg sideboard" },
+
+        // AI
+        { "Bạn muốn căn phòng như thế nào?", "What kind of room would you like?" },
+        { "Bạn muốn sửa gì trong phòng này?", "What would you like to change in this room?" },
+        { "Bạn muốn sửa gì?", "What would you like to change?" },
+        { "AI hỏi:", "AI asks:" },
+        { "Gõ yêu cầu của bạn...", "Type your request..." },
+        { "Gợi ý, bấm để điền:", "Suggestions, click to fill in:" },
+        { "Gửi", "Send" },
+        { "Chọn yêu cầu gửi cho AI", "Choose a request for AI" },
+        { "Tự gõ mô tả căn phòng", "Type a room description" },
+        { "Tự gõ câu sửa phòng", "Type an edit request" },
+        { "Phòng ngủ có giường, tủ, bàn và ghế", "A bedroom with a bed, wardrobe, desk and chair" },
+        { "Phòng ngủ kiểu cổ điển", "A classic style bedroom" },
+        { "Phòng ngủ chỉ cần giường và tủ", "A bedroom with only a bed and a wardrobe" },
+        { "Phòng khách có sofa, bàn trà và kệ tivi", "A living room with a sofa, coffee table and TV stand" },
+        { "Phòng khách phong cách Scandinavian", "A Scandinavian living room" },
+        { "Tạo một căn phòng trống", "Create an empty room" },
+        { "Dời cái này ra đây", "Move this here" },
+        { "Dời cái này ra góc phòng", "Move this to a corner" },
+        { "Đổi cái này sang mẫu lớn hơn", "Change this to a larger one" },
+        { "Xoay cái này 45 độ", "Rotate this 45 degrees" },
+        { "Đặt một sofa đơn cạnh cái này", "Put an armchair next to this" },
+        { "Đặt cái ghế cạnh cái này", "Put a chair next to this" },
+        { "Đặt sofa ở đây", "Put a sofa here" },
+        { "Đặt bàn trà ở đây", "Put a coffee table here" },
+        { "Đặt kệ sách ở đây", "Put a bookshelf here" },
+        { "Đặt cái ghế ở đây", "Put a chair here" },
+        { "Đặt cái tủ ở đây", "Put a wardrobe here" },
+        { "Thêm một bộ bàn ghế ở đây", "Add a desk and chair here" },
+        { "Thêm kệ sách ở góc phòng", "Add a bookshelf in a corner" },
+        { "Đổi sofa sang màu nâu", "Change the sofa to a brown one" },
+        { "Dời bàn trà lại gần sofa", "Move the coffee table near the sofa" },
+        { "Xóa kệ tivi", "Remove the TV stand" },
+        { "Thêm một bộ bàn ghế ở góc phòng", "Add a desk and chair in a corner" },
+        { "Đổi giường sang kiểu cổ điển", "Change the bed to a classic one" },
+        { "Xoay tủ 90 độ", "Rotate the wardrobe 90 degrees" },
+        { "Xóa hết ghế", "Remove all chairs" },
+        { "AI đang xử lý yêu cầu trước.", "AI is still working on the previous request." },
+        { "AI đang xử lý...", "AI is working..." },
+        { "CÂU TRẢ LỜI MẪU", "SAMPLE REPLY" },
+        { "Chưa nhập yêu cầu.", "No request was entered." },
+        { "Chưa có phòng để sửa.", "There is no room to edit." },
+        { "Chưa có API key: thiếu tệp", "No API key: missing file" },
+        { "Chưa gán InteriorCatalog.", "InteriorCatalog is not assigned." },
+        { "AI không trả lời.", "AI did not reply." },
+        { "AI không trả lời được yêu cầu này. Hãy diễn đạt lại.", "AI could not answer this request. Please rephrase it." },
+        { "AI đã tạo phòng trống. Bấm G để nhờ AI thêm đồ, hoặc Tab để tự chọn.", "AI created an empty room. Press G for AI Edit, or Tab to choose items." },
+        { "AI đã tạo phòng trống.", "AI created an empty room." },
+        { "AI đã dựng phòng:", "AI built the room:" },
+        { "AI đã sửa", "AI completed" },
+        { "việc.", "tasks." },
+        { "món.", "items." },
+        { "món", "items" },
+        { "Bấm G để trả lời", "Press G to answer" },
+        { "Còn việc đổi món cần dời đồ xung quanh, hãy chọn Chấp nhận hoặc Từ chối.", "One swap needs nearby items to move. Choose Accept or Reject." },
+        { "Chưa hỗ trợ:", "Not supported:" },
+        { "Không rõ cần thêm món gì.", "It is not clear which item to add." },
+        { "AI không thấy có gì cần sửa trong câu này.", "AI found nothing to change in this request." },
+        { "Không nhận ra món nội thất nào trong yêu cầu.", "No furniture was recognized in the request." },
+        { "Máy chủ AI đang bận, thử lại với", "The AI server is busy, retrying with" },
+        { "Máy chủ AI đang bận", "The AI server is busy" },
+        { "Chờ một phút rồi bấm lại phím vừa dùng, câu của bạn vẫn còn đó.", "Wait a minute and try again. Your text is still there." },
+        { "Không kết nối được tới AI. Kiểm tra mạng.", "Cannot reach AI. Check your connection." },
+        { "API key không hợp lệ hoặc yêu cầu bị từ chối. Xem Console.", "The API key is invalid or the request was refused. See the Console." },
+        { "Không tìm thấy mẫu AI này. Đổi ô Model trong AiDesignController.", "This AI model was not found. Change Model in AiDesignController." },
+        { "Đã hết lượt miễn phí lúc này. Chờ một lát rồi thử lại.", "The free quota is used up for now. Try again later." },
+        { "Chuỗi JSON rỗng.", "The AI reply was empty." },
+        { "Không tìm thấy đối tượng JSON.", "The AI reply could not be read." },
+        { "JSON sai cú pháp:", "The AI reply has a syntax error:" },
+        { "Không đọc được JSON.", "The AI reply could not be read." },
+        { "Không có mục nội thất hợp lệ nào.", "No valid furniture was requested." },
+        { "Bỏ qua mục có category không hợp lệ:", "Skipped an invalid category:" },
+        { "Bỏ qua phong cách và màu.", "Style and color were ignored." },
+        { "Bỏ qua phong cách.", "Style was ignored." },
+        { "Bỏ qua", "Skipped" },
+        { "không hợp lệ:", "invalid:" },
+        { "Chỉ khớp theo loại đồ.", "Matched by type only." },
+        { "Mẫu phòng chỉ khớp", "The room only matches" },
+        { "tag yêu cầu.", "requested tags." },
+        { "Catalog không có", "The catalog has no" },
+        { ", dùng", ", using" },
+        { "thay thế.", "instead." },
+        { "chỗ trống trong phòng", "a free spot" },
+        { "Không còn chỗ trống đủ rộng.", "There is not enough free space." },
+        { "Không còn slot phù hợp.", "There is no suitable spot left." },
+        { "Không đặt được.", "It could not be placed." },
+        { "Cạnh", "Next to" },
+        { "không đủ chỗ trống.", "there is not enough space." },
+        { "Chỗ đó không đủ rộng.", "That spot is too small." },
+        { "Lệch", "Shifted" },
+        { "để vừa chỗ.", "to fit." },
+        { "Không tìm thấy món", "Cannot find item" },
+        { "trong phòng.", "in the room." },
+        { "Giữ nguyên món cũ:", "Kept the current item:" },
+        { "Giữ nguyên", "Kept" },
+        { "Không chia đều được", "Cannot space evenly:" },
+        { "Không thêm được", "Cannot add" },
+        { "Không bỏ được", "Cannot remove" },
+        { "Không dời được", "Cannot move" },
+        { "Không xoay được", "Cannot rotate" },
+        { "vào góc phòng", "to a corner" },
+        { "vào giữa phòng", "to the center" },
+        { "ra giữa phòng", "to the center" },
+        { "vào giữa", "between" },
+        { "vào điểm đánh dấu", "at the marked spot" },
+        { "tới điểm đánh dấu", "to the marked spot" },
+        { "sát tường", "against the wall" },
+        { "quay về phía", "to face" },
+        { "bên trái", "on the left of" },
+        { "bên phải", "on the right of" },
+        { "phía trước mặt bạn", "in front of you" },
+        { "phía trước", "in front of" },
+        { "phía sau", "behind" },
+        { "phía gần bạn", "towards you" },
+        { "cạnh", "next to" },
+        { "gần", "near" },
+        { "tới bên trái", "to the left of" },
+        { "tới bên phải", "to the right of" },
+        { "tới phía trước", "to the front of" },
+        { "tới phía sau", "behind" },
+        { "tới cạnh", "next to" },
+        { "tới", "to" },
+        { "và", "and" },
+        { "kèm", "with" },
+        { "chưa rõ đặt vào giữa hai món nào.", "it is not clear which two items to place it between." },
+        { "chưa có điểm đánh dấu. Hãy bấm chuột trái vào một chỗ trống trên sàn trước.", "no spot is marked. Left-click an empty spot on the floor first." },
+        { "món định đặt cạnh chưa thêm được.", "the item to place it next to was not added." },
+        { "không tìm thấy món cần đặt cạnh", "cannot find the item to place it next to" },
+        { "không tìm thấy món cần quay về", "cannot find the item to face" },
+        { "chưa rõ dời đi đâu. Hãy nói rõ hướng, góc phòng, cạnh món nào hoặc đánh dấu một chỗ trên sàn.", "it is not clear where to move it. Say a direction, a corner, next to which item, or mark a spot on the floor." },
+        { "chưa rõ xoay bao nhiêu độ.", "it is not clear how many degrees to rotate." },
+        { "cần ít nhất 3 món để chia đều.", "at least 3 items are needed." },
+        { "hai món ngoài cùng quá gần nhau, thiếu", "the two outer items are too close, short by" },
+        { "Hãy dời chúng ra xa hơn.", "Move them further apart." },
+        { "ở giữa bị vướng.", "in the middle is blocked." },
+        { "mỗi khoảng", "each gap" },
+        { "nhưng các món chưa thẳng hàng", "but the items are not in a straight line" },
+        { "Phòng chưa có object 'Floor'.", "The room has no 'Floor' object." },
+        { "Phía đó chỉ còn trống khoảng", "Free space on that side is about" },
+        { "Phía đó không còn chỗ trống.", "There is no free space on that side." },
+        { "Vướng đồ nên còn cách tường", "Blocked by other items, distance to the wall" },
+        { "Có đồ khác chắn phía đó.", "Another item is in the way." },
+        { "vốn đã sát tường", "already against the wall" },
+        { "Bức tường đó không còn chỗ trống.", "There is no free space along that wall." },
+        { "Không có góc phòng nào ở phía đó.", "There is no corner on that side." },
+        { "Góc phòng phía đó không đủ chỗ trống.", "That corner does not have enough space." },
+        { "Các góc phòng đều không đủ chỗ trống.", "No corner has enough space." },
+        { "Không thể đặt món cạnh chính nó.", "An item cannot be placed next to itself." },
+        { "Cần hai món khác nhau để đặt vào giữa.", "Two different items are needed." },
+        { "Khoảng trống ở giữa rộng", "The gap between them is" },
+        { ", món này cần", ", this item needs" },
+        { "Không thể quay về chính nó.", "An item cannot face itself." },
+        { "vốn đã hướng về phía đó", "already facing that way" },
+        { "ngược", "counter" },
+        { "chiều kim đồng hồ", "clockwise" },
+        { ", đã hướng thẳng vào món đó", ", now facing that item" },
+        { "Mẫu phòng chưa gán roomPrefab.", "This room has no prefab." },
+        { "Không tìm thấy mẫu phòng (kiểm tra roomPrefab trong catalog).", "No room was found in the catalog." },
+        { "Catalog không còn mẫu phòng", "The catalog no longer has room" },
+        { "Không có món để thay.", "There is no item to replace." },
+        { "Không còn trong Catalog.", "No longer in the catalog." },
+        { "Chưa có cảnh VR. Trong Unity hãy chạy Tools > Virtual Furniture > Tao canh VR gia lap.", "The VR scene is missing. In Unity run Tools > Virtual Furniture > Tao canh VR gia lap." },
+        { "Không thấy cảnh máy tính.", "The desktop scene is missing." },
+
+        // Cài đặt
+        { "Ngôn ngữ", "Language" },
+        { "Điều khiển bằng", "Control with" },
+        { "Bàn phím và chuột", "Keyboard and mouse" },
+        { "Bàn phím, chuột", "Keyboard, mouse" },
+        { "Tay cầm VR", "VR controllers" },
+        { "Tốc độ xoay đồ khi giữ nút", "Rotation speed while holding" },
+        { "Góc xoay khi bấm một lần", "Rotation step per press" },
+        { "Tốc độ đi", "Walking speed" },
+        { "Độ nhạy khi nhìn quanh", "Look sensitivity" },
+        { "Độ cao thanh công cụ so với mắt", "Toolbar height from eye level" },
+        { "Thanh công cụ", "Toolbar" },
+        { "Đang bật", "On" },
+        { "Đang tắt", "Off" },
+        { "Về mặc định", "Reset" },
+        { "độ/giây", "deg/s" },
+        { "m/giây", "m/s" },
+        { "độ", "deg" },
+        { "Đã giữ độ cao này. Muốn đổi thì kéo lại.", "Height saved. Drag again to change it." },
+
+        // VR
+        { "Đang gõ bằng bàn phím thật.   Enter: gửi   |   Esc: đóng", "Typing with the real keyboard.   Enter: send   |   Esc: close" },
+        { "F2: chuyển sang bàn phím ảo, bấm từng chữ bằng tia chỉ", "F2: switch to the virtual keyboard and point at the letters" },
+        { "Dấu cách", "Space" },
+        { "Dùng bàn phím thật (F2)", "Use the real keyboard (F2)" },
+        { "Người khác có thể gõ hộ bằng bàn phím thật, Enter để gửi.", "Someone else can type on the real keyboard. Enter sends." },
+        { "Nút cầm", "Grip" },
+        { "Phím 1", "Key 1" },
+        { "Nút A", "Button A" },
+        { "Thả", "Release" },
+        { ": đặt", ": place" },
+        { ": xoay", ": rotate" },
+        { ": hủy", ": cancel" },
+        { ": mở bảng", ": open panel" },
+        { ": chọn", ": select" },
+        { ": cầm và dời", ": grab and move" },
+        { ": giữ độ cao này", ": keep this height" },
+        { "Giữ G", "Hold G" },
+        { "Giữ Cò", "Hold Trigger" },
+        { "Giữ", "Hold" },
+        { "Cò", "Trigger" },
+
+        // Hướng dẫn
+        { "Máy tính", "Desktop" },
+        { "Thực tế ảo", "Virtual reality" },
+        { "Nút trên tay cầm", "Controller button" },
+        { "Phím thay thế trên máy tính", "Desktop key instead" },
+        { "Việc cần làm", "Action" },
+        { "Trên tay cầm", "On controllers" },
+        { "Phím trên máy tính", "Desktop key" },
+        { "Đi lại", "Walk" },
+        { "Đi nhanh", "Walk faster" },
+        { "Giữ Shift", "Hold Shift" },
+        { "Nhìn quanh", "Look around" },
+        { "Giữ chuột phải và rê", "Hold right mouse and drag" },
+        { "Chọn món", "Select an item" },
+        { "Bấm chuột trái", "Left-click" },
+        { "Dời món", "Move an item" },
+        { "Giữ chuột trái và kéo", "Hold left mouse and drag" },
+        { "Xoay món", "Rotate an item" },
+        { "Q, E (giữ để xoay từ từ)", "Q, E (hold to rotate slowly)" },
+        { "Đổi mẫu, đổi màu", "Swap model, change color" },
+        { "Xóa món", "Delete an item" },
+        { "Hủy, bỏ chọn, đóng bảng", "Cancel, deselect, close panel" },
+        { "AI dựng phòng", "AI Design" },
+        { "T, khi chưa vào phòng", "T, before entering a room" },
+        { "Đánh dấu chỗ cho AI", "Mark a spot for AI" },
+        { "Bấm vào sàn trống", "Click the empty floor" },
+        { "Tab, hoặc 1 2 3 4", "Tab, or 1 2 3 4" },
+        { "Phòng trống mới", "New empty room" },
+        { "Lưu vào bản đang mở", "Save the open design" },
+        { "Lưu thành bản mới", "Save as a new design" },
+        { "Cần gạt trái", "Left stick" },
+        { "Quay đầu", "Turn your head" },
+        { "Mở, ẩn bảng", "Open, hide the panel" },
+        { "Nút A hoặc X", "Button A or X" },
+        { "Bấm nút trên bảng", "Press a panel button" },
+        { "Chọn món, đánh dấu sàn", "Select an item, mark the floor" },
+        { "Cầm và dời món", "Grab and move an item" },
+        { "Giữ nút cầm (Grip)", "Hold Grip" },
+        { "Xoay khi đang dời", "Rotate while moving" },
+        { "Cò, giữ để xoay từ từ", "Trigger, hold to rotate slowly" },
+        { "T, giữ để xoay từ từ", "T, hold to rotate slowly" },
+        { "Món mới: đặt xuống", "New item: place" },
+        { "Món mới: xoay", "New item: rotate" },
+        { "Nút cầm, giữ để xoay từ từ", "Grip, hold to rotate slowly" },
+        { "G, giữ để xoay từ từ", "G, hold to rotate slowly" },
+        { "Món mới: hủy", "New item: cancel" },
+        { "Cò (Trigger)", "Trigger" },
+        { "Kéo thanh, bảng lên xuống", "Drag the toolbar or panel up and down" },
+        { "Chỉ vào rồi giữ nút cầm", "Point at it and hold Grip" },
+        { "Chỉ vào rồi giữ G", "Point at it and hold G" },
+        { "Đổi bàn phím ảo và thật", "Switch virtual and real keyboard" },
+        { "Không cần, dùng cả hai", "Not needed, both work" },
+        { "F2 khi đang gõ", "F2 while typing" },
+        { "Đổi màu trên vòng màu", "Change color on the ring" },
+        { "Gạt cần phải", "Push the right stick" },
+        { "J, L hoặc lăn chuột", "J, L or scroll" },
+        { "Không có kính thì phần VR chạy bằng bộ giả lập: bàn phím và chuột thay cho tay cầm.", "Without a headset, VR runs in the simulator: keyboard and mouse stand in for the controllers." },
+    };
+}

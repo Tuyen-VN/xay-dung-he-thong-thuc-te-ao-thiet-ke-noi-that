@@ -43,6 +43,7 @@ public static class HelpContent
         { "Món mới: đặt xuống", "Cò (Trigger)", "T" },
         { "Món mới: xoay", "Nút cầm, giữ để xoay từ từ", "G, giữ để xoay từ từ" },
         { "Món mới: hủy", "Nút A hoặc X", "1" },
+        { "Kéo thanh, bảng lên xuống", "Chỉ vào rồi giữ nút cầm", "Chỉ vào rồi giữ G" },
         { "Đổi bàn phím ảo và thật", "Không cần, dùng cả hai", "F2 khi đang gõ" },
         { "Đổi màu trên vòng màu", "Gạt cần phải", "J, L hoặc lăn chuột" }
     };

@@ -134,7 +134,7 @@ public class DesktopUi : MonoBehaviour
         _label.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
         _label.alignment = anchor;
         _label.normal.textColor = color;
-        GUI.Label(rect, text, _label);
+        GUI.Label(rect, Lang.Show(text), _label);
     }
 
     public void Fill(Rect rect, Color color, bool rounded)

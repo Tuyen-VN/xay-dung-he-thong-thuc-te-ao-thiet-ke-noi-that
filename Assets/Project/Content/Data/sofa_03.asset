@@ -1,0 +1,24 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 07e793009073aed47b07454d55333509, type: 3}
+  m_Name: sofa_03
+  m_EditorClassIdentifier: Assembly-CSharp::FurnitureData
+  furnitureId: sofa_03
+  furnitureName: "Sofa ba ch\u1ED7 da n\xE2u"
+  category: 4
+  styles: 0200000004000000
+  materials: 04000000
+  colors: 02000000
+  width: 2.25
+  depth: 0.94
+  height: 0.85
+  furniturePrefab: {fileID: 7887276421246160393, guid: 5d27c7eaa4a5e074d8e518d40feab1ad, type: 3}

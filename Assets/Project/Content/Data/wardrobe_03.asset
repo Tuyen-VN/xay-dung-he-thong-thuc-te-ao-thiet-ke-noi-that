@@ -1,0 +1,24 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 07e793009073aed47b07454d55333509, type: 3}
+  m_Name: wardrobe_03
+  m_EditorClassIdentifier: Assembly-CSharp::FurnitureData
+  furnitureId: wardrobe_03
+  furnitureName: "T\u1EE7 hai c\xE1nh g\u1ED7 s\u1ED3i"
+  category: 1
+  styles: 03000000
+  materials: 00000000
+  colors: 0400000000000000
+  width: 0.95
+  depth: 0.56
+  height: 1.95
+  furniturePrefab: {fileID: 2533321806898873990, guid: 3c215f05c46818a46b23a18cc662dbe5, type: 3}

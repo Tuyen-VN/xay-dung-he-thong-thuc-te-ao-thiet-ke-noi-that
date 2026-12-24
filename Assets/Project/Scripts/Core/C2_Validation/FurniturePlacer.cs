@@ -164,7 +164,11 @@ public class FurniturePlacer
         old.gameObject.SetActive(false);
         var pf = FurnitureSpawner.Spawn(data, old.FloorPosition, old.box.rotation,
                                         old.transform.parent, MatchTier.Full);
-        var v = CheckFree(pf);
+        // Món đang tựa lưng vào tường thì món mới cũng tựa lưng vào đó, dù to hay nhỏ hơn
+        var v = StandsAgainstWall(old)
+            ? Preview(pf, old.FloorPosition + old.box.rotation * new Vector3(0f, 0f, pf.box.halfExtents.z - old.box.halfExtents.z), old.box.rotation)
+            : CheckFree(pf);
+        if (!v.ok) v = Preview(pf, old.FloorPosition, old.box.rotation);
         bool shifted = !v.ok && maxShift > 0f && Nudge(pf, maxShift);
         if (shifted) v = ValidationResult.Ok;
         if (!v.ok)
@@ -183,6 +187,17 @@ public class FurniturePlacer
         return v;
     }
 
+    // Mép sau của món cách mép sàn chưa tới WallReach mét
+    private bool StandsAgainstWall(PlacedFurniture pf)
+    {
+        const float WallReach = 0.25f;
+        if (_room.Floor == null) return false;
+        var behind = pf.FloorPosition - pf.box.rotation * new Vector3(0f, 0f, pf.box.halfExtents.z + WallReach);
+        var p = _room.Room.transform.InverseTransformPoint(behind);
+        var area = _room.FloorArea();
+        return p.x < area.xMin || p.x > area.xMax || p.z < area.yMin || p.z > area.yMax;
+    }
+
     // ================= Theo yêu cầu chỉnh sửa của AI =================
 
     // Thay 'old' bằng món cùng loại (hoặc loại khác nếu yêu cầu) khớp đủ phong cách, màu, chất liệu.
@@ -193,7 +208,7 @@ public class FurniturePlacer
         replaced = null;
         var options = ReplacementsFor(old, req);
 
-        reason = "Catalog không có món khác đúng yêu cầu.";
+        reason = NoOption(req.size);
         foreach (bool shift in new[] { false, true })
             foreach (var data in options)
             {
@@ -209,10 +224,32 @@ public class FurniturePlacer
     {
         // Không nêu tiêu chí ("đổi giường khác đi") thì đi lần lượt như phím R
         bool anyWish = req.styles.Count + req.colors.Count + req.materials.Count > 0;
-        return !anyWish && req.category == old.data.category
+        var options = !anyWish && req.category == old.data.category
             ? AlternativesOf(old)
             : FurnitureSelector.Rank(_catalog.furniture, req, d => d != old.data)
                 .Where(m => m.tier == MatchTier.Full).Select(m => m.data).ToList();
+
+        // To hơn hoặc nhỏ hơn: món có cỡ gần món cũ nhất được thử trước
+        float size = SizeOf(old.data);
+        if (req.size == SizeWish.Bigger)
+            return options.Where(d => SizeOf(d) > size * 1.02f).OrderBy(d => SizeOf(d)).ToList();
+        if (req.size == SizeWish.Smaller)
+            return options.Where(d => SizeOf(d) < size * 0.98f).OrderByDescending(d => SizeOf(d)).ToList();
+        return options;
+    }
+
+    public static string NoOption(SizeWish size)
+    {
+        return size == SizeWish.Bigger ? "Đây đã là mẫu lớn nhất trong loại này."
+             : size == SizeWish.Smaller ? "Đây đã là mẫu nhỏ nhất trong loại này."
+             : "Catalog không có món khác đúng yêu cầu.";
+    }
+
+    // So cỡ theo diện tích chiếm sàn. Tủ thì tính cả chiều cao.
+    private static float SizeOf(FurnitureData d)
+    {
+        bool tall = d.category == FurnitureCategory.Wardrobe || d.category == FurnitureCategory.Cabinet;
+        return d.width * d.depth * (tall ? d.height : 1f);
     }
 
     // Món mới to hơn món cũ thì tâm phải lùi khỏi tường thêm đúng phần to hơn đó

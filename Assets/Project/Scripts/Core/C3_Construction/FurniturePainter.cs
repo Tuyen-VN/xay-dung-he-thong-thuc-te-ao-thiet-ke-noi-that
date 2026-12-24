@@ -62,12 +62,17 @@ public static class FurniturePainter
     private static string Translate(string name)
     {
         name = (name ?? "").ToLowerInvariant();
+        if (name.Contains("woodoak")) return "Gỗ sồi";
+        if (name.Contains("woodwalnut")) return "Gỗ óc chó";
+        if (name.Contains("woodwhite")) return "Gỗ trắng";
+        if (name.Contains("fabric")) return "Vải";
+        if (name.Contains("leather")) return "Da";
         if (name.Contains("blanket") || name.Contains("duvet")) return "Chăn";
         if (name.Contains("pillow")) return "Gối";
         if (name.Contains("matress") || name.Contains("mattress")) return "Nệm";
         if (name.Contains("feet") || name.Contains("leg")) return "Chân";
         if (name.Contains("wood")) return "Gỗ";
-        if (name.Contains("metal") || name.Contains("steel")) return "Kim loại";
+        if (name.Contains("metal") || name.Contains("steel") || name.Contains("brass")) return "Kim loại";
         if (name.Contains("glass")) return "Kính";
         return "Phần";
     }

@@ -50,6 +50,48 @@ public class RoomContext
         return root.TransformPoint(p);
     }
 
+    // Một bước đi từ 'from' tới 'to': không xuyên tường, không xuyên đồ, đi chéo thì trượt dọc theo mép.
+    // Món nào đang bao quanh chỗ đứng sẵn (vừa đặt lên người dùng) thì bỏ qua, để không bị kẹt.
+    // ignore: món đang cầm. minTop: chỉ chặn các món có đỉnh cao hơn mức này.
+    public Vector3 Step(Vector3 from, Vector3 to, float wallMargin, float radius, PlacedFurniture ignore, float minTop)
+    {
+        to = KeepInside(to, wallMargin);
+        var solid = Placed.Where(p => p != null && p != ignore && p.gameObject.activeInHierarchy
+            && p.box.center.y + p.box.halfExtents.y > minTop && !Covers(p.box, from, radius)).ToList();
+
+        var p1 = to;
+        for (int i = 0; i < 3; i++)
+            foreach (var item in solid) p1 = PushOut(item.box, p1, radius);
+        p1 = KeepInside(p1, wallMargin);
+        if (!solid.Any(s => Covers(s.box, p1, radius))) return p1;
+
+        // Kẹt ở góc giữa hai món hoặc giữa món và tường: thử đi theo từng trục, không được thì đứng yên
+        foreach (var p2 in new[] { new Vector3(to.x, to.y, from.z), new Vector3(from.x, to.y, to.z) })
+            if (!solid.Any(s => Covers(s.box, p2, radius))) return p2;
+        return new Vector3(from.x, to.y, from.z);
+    }
+
+    // Người dùng (hình tròn bán kính 'radius') có chạm vào món này không, nhìn từ trên xuống
+    private static bool Covers(OrientedBox box, Vector3 point, float radius)
+    {
+        const float Skin = 0.001f;
+        var p = Quaternion.Inverse(box.rotation) * (point - box.center);
+        return Mathf.Abs(p.x) < box.halfExtents.x + radius - Skin && Mathf.Abs(p.z) < box.halfExtents.z + radius - Skin;
+    }
+
+    // Đẩy điểm ra khỏi món theo cạnh gần nhất
+    private static Vector3 PushOut(OrientedBox box, Vector3 point, float radius)
+    {
+        if (!Covers(box, point, radius)) return point;
+        var p = Quaternion.Inverse(box.rotation) * (point - box.center);
+        float x = box.halfExtents.x + radius, z = box.halfExtents.z + radius;
+        if (x - Mathf.Abs(p.x) < z - Mathf.Abs(p.z)) p.x = p.x < 0f ? -x : x;
+        else p.z = p.z < 0f ? -z : z;
+        var result = box.center + box.rotation * p;
+        result.y = point.y;
+        return result;
+    }
+
     // Tâm mặt sàn, dùng cho yêu cầu "giữa phòng"
     public Vector3 FloorCenter()
     {

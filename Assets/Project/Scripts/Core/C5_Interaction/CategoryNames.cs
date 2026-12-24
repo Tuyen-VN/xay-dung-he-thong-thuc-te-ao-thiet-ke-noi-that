@@ -16,6 +16,7 @@ public static class CategoryNames
             case FurnitureCategory.Desk:
             case FurnitureCategory.Table: return "Bàn";
             case FurnitureCategory.Chair: return "Ghế";
+            case FurnitureCategory.Sofa: return "Sofa";
             default: return category.ToString();
         }
     }

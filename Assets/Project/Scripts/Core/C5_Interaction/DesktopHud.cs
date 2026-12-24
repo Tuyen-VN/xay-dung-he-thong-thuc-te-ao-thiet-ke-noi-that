@@ -58,6 +58,7 @@ public class DesktopHud : MonoBehaviour
         float y = top + cardH + 18f;
         if (_app.HasRoom) _ui.Button(new Rect(left, y, 190f, 40f), "Quay lại phòng", CloseHome);
         float right = left + cardW * 3f + 40f;
+        _ui.Button(new Rect(right - 494f, y, 120f, 40f), Lang.IsEnglish ? "Tiếng Việt" : "English", () => Lang.Set(!Lang.IsEnglish));
         _ui.Button(new Rect(right - 366f, y, 130f, 40f), "Hướng dẫn", _app.OpenHelp);
         _ui.Button(new Rect(right - 228f, y, 110f, 40f), "Cài đặt", _app.OpenSettings);
         _ui.Button(new Rect(right - 110f, y, 110f, 40f), "Thoát", _app.Quit);
@@ -108,22 +109,24 @@ public class DesktopHud : MonoBehaviour
         if (_app.SelectedName == null || _app.IsDeciding || _app.IsPainting) return;
 
         bool holding = _app.IsHolding;
-        float width = holding ? 640f : 836f;
+        float width = holding ? 640f : 1052f;
         var r = new Rect((_ui.Width - width) * 0.5f, _ui.Height - 118f, width, 60f);
         _ui.Panel(r);
 
         string problem = _app.Problem;
-        _ui.Label(new Rect(r.x + 18f, r.y + 6f, width - (holding ? 380f : 608f), 48f),
+        _ui.Label(new Rect(r.x + 18f, r.y + 6f, width - (holding ? 380f : 824f), 48f),
                   (holding ? "Đang cầm: " : "") + _app.SelectedName + (problem != "" ? "\n" + problem : holding ? "\nBấm vào sàn để đặt" : ""),
                   15, problem != "" ? new Color(1f, 0.6f, 0.5f, 1f) : DesktopUi.TextColor, TextAnchor.MiddleLeft, true);
 
         bool free = !_app.IsBusy;
-        float x = r.x + width - (holding ? 354f : 582f);
+        float x = r.x + width - (holding ? 354f : 806f);
         Small(ref x, r.y, 104f, "Xoay trái", free, () => _app.Rotate(-1));
         Small(ref x, r.y, 110f, "Xoay phải", free, () => _app.Rotate(1));
         if (holding) { Small(ref x, r.y, 100f, "Hủy", true, _app.CancelHolding, DesktopUi.DangerColor); return; }
-        Small(ref x, r.y, 100f, "Đổi mẫu", free, _app.ReplaceSelected);
-        Small(ref x, r.y, 68f, "Màu", free, _app.OpenColors);
+        Small(ref x, r.y, 94f, "Đổi mẫu", free, _app.ReplaceSelected);
+        Small(ref x, r.y, 86f, "Lớn hơn", free, () => _app.ReplaceSelected(SizeWish.Bigger));
+        Small(ref x, r.y, 90f, "Nhỏ hơn", free, () => _app.ReplaceSelected(SizeWish.Smaller));
+        Small(ref x, r.y, 86f, "Đổi màu", free, _app.OpenColors);
         Small(ref x, r.y, 60f, "Xóa", free, _app.DeleteSelected, DesktopUi.DangerColor);
         Small(ref x, r.y, 84f, "Bỏ chọn", true, _app.ClearSelection);
     }

@@ -128,21 +128,34 @@ public static class FurnitureSelector
     }
 
     // ------------------------------------------------------------ Phòng
-    // Chọn mẫu phòng trùng nhiều tag nhất. Không yêu cầu tag thì lấy mẫu đầu tiên.
-    public static RoomTemplateData SelectRoom(IEnumerable<RoomTemplateData> rooms, List<string> tagIds, out int score)
+    // Chọn mẫu phòng trùng nhiều tag nhất. Bằng nhau thì lấy mẫu có nhiều Slot hợp với các món được yêu cầu,
+    // vẫn bằng nhau thì lấy mẫu đầu tiên.
+    public static RoomTemplateData SelectRoom(IEnumerable<RoomTemplateData> rooms, List<string> tagIds,
+                                              List<FurnitureRequest> wanted, out int score)
     {
         score = 0;
         var valid = rooms.Where(r => r != null && r.roomPrefab != null).ToList();
         if (valid.Count == 0) return null;
-        if (tagIds == null || tagIds.Count == 0) return valid[0];
 
         RoomTemplateData best = null;
+        int bestFit = 0;
         foreach (var r in valid)
         {
-            int s = TagScore(r, tagIds);
-            if (best == null || s > score) { best = r; score = s; }
+            int s = tagIds != null ? TagScore(r, tagIds) : 0, fit = SlotFit(r, wanted);
+            if (best != null && (s < score || (s == score && fit <= bestFit))) continue;
+            best = r;
+            score = s;
+            bestFit = fit;
         }
         return best;
+    }
+
+    // Số món được yêu cầu có Slot đúng loại trong mẫu phòng
+    private static int SlotFit(RoomTemplateData room, List<FurnitureRequest> wanted)
+    {
+        if (wanted == null) return 0;
+        var slots = room.roomPrefab.GetComponentsInChildren<FurnitureSlot>(true).Select(s => s.allowedCategory).ToList();
+        return wanted.Count(w => slots.Remove(w.category));
     }
 
         private static int TagScore(RoomTemplateData room, List<string> tagIds)

@@ -32,7 +32,7 @@ public class RoomBuilder : MonoBehaviour
         if (catalog == null) { report.error = "Chưa gán InteriorCatalog."; return report; }
 
         int score;
-        var room = FurnitureSelector.SelectRoom(catalog.rooms, design.roomTags, out score);
+        var room = FurnitureSelector.SelectRoom(catalog.rooms, design.roomTags, design.furniture, out score);
         if (room == null) { report.error = "Không tìm thấy mẫu phòng (kiểm tra roomPrefab trong catalog)."; return report; }
 
         report.roomId = room.roomId;
@@ -44,9 +44,29 @@ public class RoomBuilder : MonoBehaviour
 
         foreach (var req in design.furniture)
             Placer.PlaceRequest(req, report);
+        PlaceOutsideSlots(design, report);
 
         if (RoomBuilt != null) RoomBuilt(Current);
         return report;
+    }
+
+    // Món không còn Slot phù hợp thì tìm chỗ trống khác trong phòng, sau khi mọi Slot đã dùng xong
+    private void PlaceOutsideSlots(DesignRequest design, RoomBuildReport report)
+    {
+        for (int i = 0; i < design.furniture.Count; i++)
+        {
+            var entry = report.entries[i];
+            if (entry.success) continue;
+
+            PlacedFurniture added;
+            string note;
+            if (!Placer.AddAnywhere(design.furniture[i], out added, out note)) { entry.note = note; continue; }
+            entry.success = true;
+            entry.furnitureId = added.data.furnitureId;
+            entry.furnitureName = added.data.furnitureName;
+            entry.slotPath = "chỗ trống trong phòng";
+            entry.note = note;
+        }
     }
 
     // Manual: dựng phòng trống để người dùng tự bày. Slot vẫn có nhưng không bắt buộc dùng.

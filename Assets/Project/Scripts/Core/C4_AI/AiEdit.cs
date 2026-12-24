@@ -49,6 +49,7 @@ public class AiCommandDto
     public string near;
     public string near2;
     public string side;
+    public string size;
     public List<string> together;
     public string direction;
     public float meters;
@@ -83,6 +84,7 @@ public static class AiEditParser
             if (hasCategory) req.category = cat;
             else if (action == EditAction.Add) { plan.notes.Add("Không rõ cần thêm món gì."); continue; }
 
+            AIJsonParser.TryEnum(c.size, out req.size);
             AIJsonParser.Fill(c.styles, req.styles, "style", plan.notes, true);
             AIJsonParser.Fill(c.materials, req.materials, "material", plan.notes, true);
             AIJsonParser.Fill(c.colors, req.colors, "color", plan.notes, true);
@@ -141,6 +143,36 @@ public static class AiEditParser
         return false;
     }
 
+    // "To hơn", "nhỏ hơn" trong câu của người dùng. Dùng khi AI quên ghi ô size hoặc trả lời là chưa hỗ trợ.
+    private static readonly string[] BiggerWords = { "lớn hơn", "to hơn", "rộng hơn", "lon hon", "to hon", "rong hon", "bigger", "larger" };
+    private static readonly string[] SmallerWords = { "nhỏ hơn", "bé hơn", "gọn hơn", "nho hon", "be hon", "gon hon", "smaller" };
+    private static readonly string[] SwapWords = { "đổi", "thay", "doi", "change", "replace", "swap" };
+
+    public static void ApplySizeWish(string userText, EditPlan plan, string selectedId)
+    {
+        string text = (userText ?? "").ToLowerInvariant();
+        bool bigger = BiggerWords.Any(text.Contains), smaller = SmallerWords.Any(text.Contains);
+        if (bigger == smaller) return; // không nói, hoặc nói cả hai
+
+        var size = bigger ? SizeWish.Bigger : SizeWish.Smaller;
+        var swaps = plan.commands.Where(c => c.action == EditAction.Replace).ToList();
+        if (swaps.Count == 1 && swaps[0].request.size == SizeWish.Any) swaps[0].request.size = size;
+        if (plan.commands.Count > 0 || selectedId == null || !SwapWords.Any(text.Contains)) return;
+
+        plan.question = "";
+        plan.notes.Clear();
+        plan.commands.Add(new EditCommand
+        {
+            action = EditAction.Replace,
+            target = selectedId,
+            request = new FurnitureRequest { size = size },
+            near = "",
+            near2 = "",
+            together = new List<string>(),
+            sameCategory = true
+        });
+    }
+
     // AI đôi khi ghi "none" hoặc "null" thay cho để trống
     private static string Id(string raw)
     {
@@ -195,7 +227,7 @@ public class RoomIndex
                       + (viewer != null ? ", " + WhereFrom(viewer, pf) : "") + ", " + Beside(pf) + InFront(pf)
                       + (pf == selected ? " (NGƯỜI DÙNG ĐANG CHỌN MÓN NÀY)" : ""));
         }
-        Description = lines.Count > 0 ? string.Join("\n", lines) : "(phòng trống)";
+        Description = "Loại phòng: " + room.Template.roomName + ".\n" + (lines.Count > 0 ? string.Join("\n", lines) : "(phòng trống)");
         Description += "\nĐiểm đánh dấu trên sàn: " + (Mark.HasValue ? "đã có." : "chưa có.");
     }
 
@@ -206,6 +238,8 @@ public class RoomIndex
         PlacedFurniture pf;
         return id != null && _items.TryGetValue(id.ToLowerInvariant(), out pf) ? pf : null;
     }
+
+    public string IdOf(PlacedFurniture pf) { return _items.Where(p => p.Value == pf).Select(p => p.Key).FirstOrDefault(); }
 
     // Món cũ đã được thay thì mã của nó trỏ sang món mới, để lệnh sau còn đặt cạnh được
     public void Update(string id, PlacedFurniture replaced) { _items[id.ToLowerInvariant()] = replaced; }

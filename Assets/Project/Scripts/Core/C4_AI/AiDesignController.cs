@@ -62,7 +62,7 @@ public class AiDesignController : MonoBehaviour
         string full = PendingQuestion == "" ? userText
             : "Câu trước: " + _pendingText + "\nBạn đã hỏi: " + PendingQuestion + "\nCâu mới: " + userText;
         _askedText = string.IsNullOrWhiteSpace(userText) ? "" : full;
-        Begin(userText, t => AiPrompt.ForEdit(full, index.Description, _builder.catalog), index.SampleCommands(), json => ApplyEdit(json, index, context), say);
+        Begin(userText, t => AiPrompt.ForEdit(full, index.Description, _builder.catalog), index.SampleCommands(), json => ApplyEdit(json, userText, index, context), say);
     }
 
     private void Begin(string userText, Func<string, string> buildRequest, string sample,
@@ -143,11 +143,13 @@ public class AiDesignController : MonoBehaviour
         if (note != null && !notes.Contains(note)) notes.Add(note);
     }
 
-    private string ApplyEdit(string json, RoomIndex index, EditContext context)
+    private string ApplyEdit(string json, string userText, RoomIndex index, EditContext context)
     {
         EditPlan plan;
         string error;
-        bool ok = AiEditParser.TryParse(json, out plan, out error);
+        AiEditParser.TryParse(json, out plan, out error);
+        AiEditParser.ApplySizeWish(userText, plan, index.IdOf(index.Selected));
+        bool ok = plan.commands.Count > 0;
         PendingQuestion = ok ? "" : plan.question;
         _pendingText = _askedText;
         if (!ok) return error + (PendingQuestion != "" ? " (Bấm G để trả lời)" : "");

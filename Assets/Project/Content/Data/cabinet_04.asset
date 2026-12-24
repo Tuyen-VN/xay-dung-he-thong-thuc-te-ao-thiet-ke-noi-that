@@ -1,0 +1,24 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 07e793009073aed47b07454d55333509, type: 3}
+  m_Name: cabinet_04
+  m_EditorClassIdentifier: Assembly-CSharp::FurnitureData
+  furnitureId: cabinet_04
+  furnitureName: "T\u1EE7 th\u1EA5p ch\xE2n th\xE9p"
+  category: 6
+  styles: 04000000
+  materials: 0000000001000000
+  colors: 0200000001000000
+  width: 1.2
+  depth: 0.43
+  height: 0.8
+  furniturePrefab: {fileID: 2784266096818872733, guid: 4e326fb98103f964a99baf3a264b8d7d, type: 3}

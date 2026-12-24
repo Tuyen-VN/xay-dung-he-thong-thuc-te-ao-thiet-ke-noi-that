@@ -10,13 +10,15 @@ using UnityEngine.XR.Interaction.Toolkit.Interactors;
 //   Cò (trigger) khi đang cầm          : bấm để xoay một nấc, giữ để xoay từ từ
 //   Cò khi chỉ vào nút / món / sàn     : bấm nút / chọn món / đánh dấu chỗ đặt
 //   Cò khi chỉ vào chỗ khác, hoặc nút A : hiện hoặc ẩn bảng nút
+//   Giữ nút cầm khi chỉ vào thanh, bảng : kéo lên xuống, độ cao được nhớ lại
+//   Đang chọn món                       : bảng nút của món hiện ngay trên hoặc trước món đó
 //   Món mới lấy từ bảng đi theo tia chỉ : cò để đặt, nút cầm để xoay, nút A để hủy
 // Dùng chung FurniturePlacer, DesignSession, AiDesignController với bản máy tính, không có luật riêng.
 // ============================================================
 [RequireComponent(typeof(RoomBuilder))]
 public class VrInteraction : MonoBehaviour
 {
-    private enum Page { Main, Ai, Type, Rooms, Furniture, Saved, Color, Ask, Settings, Help }
+    private enum Page { Home, Main, Ai, Type, Rooms, Furniture, Saved, Color, Ask, Settings, Help }
 
     [Tooltip("Để trống sẽ dùng camera có tag MainCamera.")]
     public Camera viewCamera;
@@ -29,7 +31,9 @@ public class VrInteraction : MonoBehaviour
     private const float HoldDelay = 0.25f; // giây, giữ lâu hơn thì xoay từ từ
     private const float MinTurn = 0.25f;   // độ
     private const float WallMargin = 0.3f; // mét, giữ đầu người dùng cách mép sàn
-    private const float BarDistance = 1.6f, BarLift = 0.62f; // mét
+    private const float BodyRadius = 0.15f; // mét, khoảng cách từ đầu tới đồ đạc
+    private const float BarDistance = 1.6f; // mét
+    private const float ColorTurn = 28f;    // độ, vòng màu lệch sang phải để vẫn thấy món đang tô
 
     private static readonly Color SelectedColor = new Color(0.2f, 0.9f, 1f);
     private static readonly Color ValidColor = new Color(0.3f, 1f, 0.4f);
@@ -47,7 +51,15 @@ public class VrInteraction : MonoBehaviour
     private SelectionBox _box;
     private FloorMarker _marker;
     private VrPanel _panel;
-    private VrPanel _bar; // thanh menu nhanh phía trên tầm mắt
+    private VrPanel _bar;     // thanh công cụ, cùng các nút với bản máy tính
+    private VrPanel _itemBar; // các nút của món đang chọn, nằm cạnh món đó
+    private string _barState;
+    private PlacedFurniture _barItem;     // món mà _itemBar đang đứng cạnh
+    private Vector3 _barItemAt, _barHead; // chỗ của món và của người dùng lúc đặt _itemBar
+
+    private VrPanel _dragged; // thanh hoặc bảng đang được kéo lên xuống
+    private VrHand _dragHand;
+    private float _dragOffset;
     private DesktopPromptPanel _prompt; // ô chữ dùng chung với bản máy tính
     private TextMesh _tip;
     private float _tipUntil;
@@ -66,6 +78,8 @@ public class VrInteraction : MonoBehaviour
         public Action onYes, onNo, onStay;
     }
     private Question _ask;
+    private bool _aiNew;           // trang AI đang mở để dựng phòng mới, không phải sửa phòng
+    private string _confirmDelete; // bản lưu đang chờ bấm Xóa lần hai
     private int _first; // dòng đầu tiên của danh sách đang xem
     private string _message = "";
     private bool _wasBusy;
@@ -80,6 +94,7 @@ public class VrInteraction : MonoBehaviour
     private bool _carrying;    // món đang cầm là món mới, chưa đặt lần nào
     private VrHand _lastHand;  // tay vừa bấm nút trên bảng
     private bool _menuDown;
+    private Vector3? _lastHead; // chỗ đứng ở khung hình trước
     private float _spinTime, _spinAngle; // đang giữ nút xoay
 
     // Đang gõ câu cho AI
@@ -104,7 +119,8 @@ public class VrInteraction : MonoBehaviour
         _box = SelectionBox.Create();
         _marker = FloorMarker.Create();
         _panel = VrPanel.Create();
-        _bar = VrPanel.Create(1500f);
+        _bar = VrPanel.Create(1320f);
+        _itemBar = VrPanel.Create(900f);
         _prompt = GetOrAdd<DesktopPromptPanel>();
         _tip = VrPanel.CreateLabel(null, 0.045f, DesktopUi.AccentColor, TextAnchor.MiddleCenter);
         _builder.RoomBuilt += OnRoomBuilt;
@@ -118,7 +134,6 @@ public class VrInteraction : MonoBehaviour
             UseHands(FindObjectsByType<NearFarInteractor>(FindObjectsInactive.Include, FindObjectsSortMode.None)
                 .Select(i => new VrHand(i)).ToList());
         VrHand.ApplySettings(ControlSettings.Vr);
-        BuildBar();
         if (_hands.Count == 0) Debug.LogError("[VR] Không thấy NearFarInteractor. Cần có XR Origin (XR Rig) trong Scene.");
     }
 
@@ -144,7 +159,7 @@ public class VrInteraction : MonoBehaviour
         if (_selected == null || !_selected.gameObject.activeInHierarchy) Deselect();
 
         // Chờ kính báo vị trí đầu rồi mới đặt bảng trước mặt
-        if (!_started && Time.timeSinceLevelLoad > StartDelay) { _started = true; if (!HasRoom) OpenPanel(Page.Main); }
+        if (!_started && Time.timeSinceLevelLoad > StartDelay) { _started = true; if (!HasRoom) OpenPanel(Page.Home); }
 
         // Việc của AI chạy nền: vừa bắt đầu hoặc vừa xong thì vẽ lại bảng
         if (_ai.IsBusy != _wasBusy) { _wasBusy = _ai.IsBusy; Refresh(); }
@@ -168,31 +183,50 @@ public class VrInteraction : MonoBehaviour
 
         UpdateColors();
         UpdateBar();
-        int hover = -1, barHover = -1;
+        UpdateItemBar();
+        int hover = -1, barHover = -1, itemHover = -1;
         foreach (var hand in _hands)
         {
             hand.Read(look);
-            if (!hand.IsActive && hand != _holder) { hand.Draw(0f, Color.white); continue; }
-            if (hand == _holder && _carrying) UpdateCarrying(hand);
+            if (!hand.IsActive && hand != _holder)
+            {
+                hand.Draw(0f, Color.white);
+                if (hand == _dragHand) _dragged = null; // tay cầm mất kết nối giữa chừng
+                continue;
+            }
+            if (_dragged != null)
+            {
+                if (hand == _dragHand) UpdateDrag(hand);
+                else hand.Draw(0f, Color.white);
+            }
+            else if (hand == _holder && _carrying) UpdateCarrying(hand);
             else if (hand == _holder) UpdateHolding(hand);
-            else UpdatePointing(hand, ref hover, ref barHover);
+            else UpdatePointing(hand, ref hover, ref barHover, ref itemHover);
         }
         _panel.Hover(hover);
         _bar.Hover(barHover);
+        _itemBar.Hover(itemHover);
         DrawBox();
         DrawTip();
     }
 
-    // Đi sát tường thì đẩy cả người dùng trở vào, đi chéo thì trượt dọc tường
+    // Đi vào tường hoặc đồ đạc thì đẩy cả người dùng trở ra, đi chéo thì trượt dọc theo mép.
+    // Đeo kính thật thì chỉ chặn món cao ngang đầu, để vẫn cúi người nhìn được mặt bàn, mặt giường.
     private void LateUpdate()
     {
-        if (Cam == null || !HasRoom) return;
+        if (Cam == null || !HasRoom) { _lastHead = null; return; }
         var head = Cam.transform;
-        var push = _builder.Current.KeepInside(head.position, WallMargin) - head.position;
+        float minTop = VrHand.IsSimulated ? float.MinValue : head.position.y - 0.2f;
+        // Vừa được đưa sang chỗ khác (dựng phòng mới) thì tính lại từ chỗ mới
+        if (_lastHead.HasValue && (head.position - _lastHead.Value).magnitude > 0.5f) _lastHead = null;
+        var next = _builder.Current.Step(_lastHead ?? head.position, head.position, WallMargin, BodyRadius, IsHolding ? _selected : null, minTop);
+        var push = next - head.position;
+        push.y = 0f;
         if (push.magnitude > 0.0001f) head.root.position += push;
+        _lastHead = head.position;
     }
 
-    private void UpdatePointing(VrHand hand, ref int hover, ref int barHover)
+    private void UpdatePointing(VrHand hand, ref int hover, ref int barHover, ref int itemHover)
     {
         float distance;
         int button;
@@ -200,14 +234,23 @@ public class VrInteraction : MonoBehaviour
         {
             hand.Draw(distance, DesktopUi.AccentColor);
             if (button >= 0) hover = button;
-            if (hand.TriggerPressed) { _lastHand = hand; _panel.Press(button); }
+            if (hand.GripPressed) StartDrag(hand, _panel, distance);
+            else if (hand.TriggerPressed) { _lastHand = hand; _panel.Press(button); }
+            return;
+        }
+        if (_itemBar.Hit(hand.Origin, hand.Direction, out distance, out button))
+        {
+            hand.Draw(distance, DesktopUi.AccentColor);
+            if (button >= 0) itemHover = button;
+            if (hand.TriggerPressed) { _lastHand = hand; _itemBar.Press(button); }
             return;
         }
         if (_bar.Hit(hand.Origin, hand.Direction, out distance, out button))
         {
             hand.Draw(distance, DesktopUi.AccentColor);
             if (button >= 0) barHover = button;
-            if (hand.TriggerPressed) { _lastHand = hand; _bar.Press(button); }
+            if (hand.GripPressed) StartDrag(hand, _bar, distance);
+            else if (hand.TriggerPressed) { _lastHand = hand; _bar.Press(button); }
             return;
         }
 
@@ -231,11 +274,39 @@ public class VrInteraction : MonoBehaviour
         var head = Cam.transform;
         float distance;
         int button;
-        if (_holder == null && (_panel.Hit(head.position, head.forward, out distance, out button)
+        Vector3 onPlane;
+        if (_dragged != null && _dragged.PlanePoint(head.position, head.forward, out onPlane)) return onPlane;
+        if (_holder == null && (_itemBar.Hit(head.position, head.forward, out distance, out button)
+                                || _panel.Hit(head.position, head.forward, out distance, out button)
                                 || _bar.Hit(head.position, head.forward, out distance, out button)))
             return head.position + head.forward * distance;
         RaycastHit hit;
         return head.position + head.forward * (Physics.Raycast(head.position, head.forward, out hit, maxDistance) ? hit.distance : 5f);
+    }
+
+    // ------------------------------------------------------------ Kéo thanh công cụ và bảng lên xuống
+    private void StartDrag(VrHand hand, VrPanel panel, float distance)
+    {
+        _dragged = panel;
+        _dragHand = hand;
+        _dragOffset = panel.transform.position.y - (hand.Origin + hand.Direction * distance).y;
+    }
+
+    private void UpdateDrag(VrHand hand)
+    {
+        float eye = Cam.transform.position.y;
+        Vector3 p;
+        if (_dragged.PlanePoint(hand.Origin, hand.Direction, out p))
+            _dragged.SetHeight(eye + Mathf.Clamp(p.y + _dragOffset - eye, ControlSettings.MinLift, ControlSettings.MaxLift));
+        hand.Draw((p - hand.Origin).magnitude, ValidColor);
+        if (!hand.GripReleased) return;
+
+        float lift = _dragged.transform.position.y - eye;
+        if (_dragged == _bar) ControlSettings.Vr.barLift = lift;
+        else ControlSettings.Vr.panelLift = lift;
+        ControlSettings.Vr.Save();
+        _dragged = null;
+        Say("Đã giữ độ cao này. Muốn đổi thì kéo lại.");
     }
 
     // ------------------------------------------------------------ Cầm, dời, xoay
@@ -411,15 +482,24 @@ public class VrInteraction : MonoBehaviour
         else if (_ask != null) Answer(_ask.onStay);
         else if (_picker != null) ExitColors();
         else if (_panel.IsOpen && _session.Proposal == null) _panel.Close();
-        else OpenPanel(Page.Main);
+        else OpenPanel(HasRoom ? Page.Main : Page.Home);
+    }
+
+    private void OpenAi(bool newRoom)
+    {
+        _aiNew = newRoom || !HasRoom;
+        OpenPanel(Page.Ai);
     }
 
     private void OpenPanel(Page page)
     {
+        if (page == Page.Main && !HasRoom) page = Page.Home;
         _page = page;
         _first = 0;
+        _confirmDelete = null;
         _bar.Close();
-        if (!_panel.IsOpen) _panel.PlaceInFront(Cam.transform, panelDistance);
+        _itemBar.Close();
+        if (!_panel.IsOpen) _panel.PlaceInFront(Cam.transform, panelDistance, ControlSettings.Vr.panelLift, page == Page.Color ? ColorTurn : 0f);
         _panel.Open();
         Refresh();
     }
@@ -445,7 +525,8 @@ public class VrInteraction : MonoBehaviour
 
         switch (_page)
         {
-            case Page.Main: ShowMain(items); break;
+            case Page.Home: ShowHome(); break;
+            case Page.Main: ShowMain(); break;
             case Page.Ai: ShowAi(items); break;
             case Page.Type: ShowTyping(); break;
             case Page.Color: ShowColors(); break;
@@ -457,61 +538,129 @@ public class VrInteraction : MonoBehaviour
                 break;
             case Page.Furniture: ShowFurniture(); break;
             case Page.Ask: ShowQuestion(); break;
-            case Page.Saved:
-                ShowList("Thiết kế đã lưu", DesignStorage.List().Where(r => r.design != null)
-                    .Select(r => new VrPanel.Item(r.design.designName + "  (" + r.design.furniture.Count + " món)", () => LeaveRoom("mở bản khác", () => Load(r.id)))).ToList());
-                break;
+            case Page.Saved: ShowSaved(); break;
         }
     }
 
-    private void ShowMain(List<VrPanel.Item> items)
-    {
-        if (_selected != null)
-        {
-            items.Add(new VrPanel.Item("Xoay trái", () => RotateSelected(-ControlSettings.Vr.turnStep)));
-            items.Add(new VrPanel.Item("Xoay phải", () => RotateSelected(ControlSettings.Vr.turnStep)));
-            items.Add(new VrPanel.Item("Đổi mẫu", ReplaceSelected));
-            items.Add(new VrPanel.Item("Đổi màu", OpenColors));
-            items.Add(new VrPanel.Item("Xóa", RemoveSelected, DesktopUi.DangerColor));
-            items.Add(new VrPanel.Item("Nhờ AI sửa", () => OpenPanel(Page.Ai), DesktopUi.AccentColor));
-            items.Add(new VrPanel.Item("Bỏ chọn", () => { Deselect(); Refresh(); }));
-            _panel.Show("Đang chọn: " + Label(_selected), _message, items, 2);
-            return;
-        }
+    private static readonly Action Nothing = () => { };
 
-        if (HasRoom) items.Add(new VrPanel.Item("Nhờ AI sửa phòng", () => OpenPanel(Page.Ai), DesktopUi.AccentColor));
-        else items.Add(new VrPanel.Item("Nhờ AI thiết kế", () => OpenPanel(Page.Ai), DesktopUi.AccentColor));
-        if (HasRoom) items.Add(new VrPanel.Item("Thêm đồ", () => OpenPanel(Page.Furniture)));
-        items.Add(new VrPanel.Item("Tự thiết kế phòng mới", () => OpenPanel(Page.Rooms)));
-        items.Add(new VrPanel.Item("Thiết kế đã lưu", () => OpenPanel(Page.Saved)));
-        if (HasRoom) items.Add(new VrPanel.Item(_session.OpenName != null ? "Lưu vào " + _session.OpenName : "Lưu", () => Say(_session.Save())));
-        if (HasRoom && _session.OpenName != null) items.Add(new VrPanel.Item("Lưu bản mới", () => Say(_session.SaveNew())));
-        if (_session.CanUndo) items.Add(new VrPanel.Item("Hoàn tác", () => { Deselect(); Say(_session.Undo()); }));
-        items.Add(new VrPanel.Item("Cài đặt", () => OpenPanel(Page.Settings)));
-        items.Add(new VrPanel.Item("Hướng dẫn", () => OpenPanel(Page.Help)));
-        if (HasRoom) items.Add(new VrPanel.Item("Ẩn bảng", _panel.Close));
-        _panel.Show("Virtual Furniture", _message, items, 2);
+    // Nút chưa dùng được: mờ đi và không làm gì, giống bản máy tính
+    private static VrPanel.Item Button(string text, bool enabled, Action action, Color? color = null)
+    {
+        var c = color ?? DesktopUi.ButtonColor;
+        return enabled ? new VrPanel.Item(text, action, c)
+                       : new VrPanel.Item(text, Nothing, Color.Lerp(c, DesktopUi.PanelColor, 0.65f));
+    }
+
+    // Cùng ba lựa chọn với trang chủ của bản máy tính
+    private void ShowHome()
+    {
+        var rows = new List<VrPanel.Item[]>
+        {
+            new[] { Button("Nhờ AI thiết kế", true, () => OpenAi(true), DesktopUi.AccentColor) },
+            new[] { Button("Tự thiết kế", true, () => OpenPanel(Page.Rooms)), Button("Thiết kế đã lưu", true, () => OpenPanel(Page.Saved)) },
+            new[] { Button(OtherLanguage, true, SwitchLanguage), Button("Hướng dẫn", true, () => OpenPanel(Page.Help)), Button("Cài đặt", true, () => OpenPanel(Page.Settings)), Button("Thoát", true, Quit) }
+        };
+        if (HasRoom) rows.Add(new[] { Button("Quay lại phòng", true, _panel.Close) });
+        _panel.ShowRows("Virtual Furniture", _message != "" ? _message : "Thiết kế và bố trí nội thất theo yêu cầu của bạn", rows, 96f);
+    }
+
+    private static string OtherLanguage { get { return Lang.IsEnglish ? "Tiếng Việt" : "English"; } }
+
+    private void SwitchLanguage()
+    {
+        Lang.Set(!Lang.IsEnglish);
+        _barState = null; // vẽ lại thanh công cụ
+        Refresh();
+    }
+
+    private void Quit()
+    {
+        if (Application.isEditor) Say("Nút Thoát chỉ có tác dụng trong bản đã đóng gói. Trong Unity hãy bấm lại nút Play.");
+        else LeaveRoom("thoát", Application.Quit);
+    }
+
+    // Các nút của thanh công cụ, cùng tên và cùng thứ tự với bản máy tính
+    private List<VrPanel.Item> Tools()
+    {
+        return new List<VrPanel.Item>
+        {
+            Button("Trang chủ", true, () => OpenPanel(Page.Home)),
+            Button("AI sửa phòng", true, () => OpenAi(false), DesktopUi.AccentColor),
+            Button("Thêm đồ", true, () => OpenPanel(Page.Furniture)),
+            Button("Lưu", true, () => Say(_session.Save())),
+            Button("Lưu bản mới", true, () => Say(_session.SaveNew())),
+            Button("Bản đã lưu", true, () => OpenPanel(Page.Saved)),
+            Button("Hoàn tác", _session.CanUndo, () => { Deselect(); Say(_session.Undo()); }),
+            Button("Cài đặt", true, () => OpenPanel(Page.Settings)),
+            Button("Hướng dẫn", true, () => OpenPanel(Page.Help))
+        };
+    }
+
+    private string RoomName { get { return _session.OpenName ?? "Phòng chưa lưu"; } }
+
+    private void ShowMain()
+    {
+        var items = Tools();
+        items.Add(Button("Ẩn bảng", true, _panel.Close));
+        _panel.Show(RoomName, _message, items, 3);
+    }
+
+    // Các nút của món đang chọn, giống ô ở cạnh dưới của bản máy tính
+    private void ShowItemBar()
+    {
+        _itemBar.ShowRows(Label(_selected), "", new List<VrPanel.Item[]>
+        {
+            new[] { Button("Xoay trái", true, () => RotateSelected(-ControlSettings.Vr.turnStep)), Button("Xoay phải", true, () => RotateSelected(ControlSettings.Vr.turnStep)),
+                    Button("Đổi mẫu", true, () => ReplaceSelected(SizeWish.Any)) },
+            new[] { Button("Lớn hơn", true, () => ReplaceSelected(SizeWish.Bigger)), Button("Nhỏ hơn", true, () => ReplaceSelected(SizeWish.Smaller)),
+                    Button("Đổi màu", true, OpenColors) },
+            new[] { Button("AI sửa", true, () => OpenAi(false), DesktopUi.AccentColor), Button("Xóa", true, RemoveSelected, DesktopUi.DangerColor),
+                    Button("Bỏ chọn", true, Deselect) }
+        }, 84f);
+    }
+
+    // Món thấp như giường, bàn: bảng nằm ngay trên món. Món cao như tủ: bảng nằm trước món, ngang tầm mắt.
+    // Bảng luôn ở gần người dùng, trên đường nhìn tới món, nên món ở xa vẫn đọc được chữ.
+    private void UpdateItemBar()
+    {
+        bool show = _selected != null && !_panel.IsOpen && !IsHolding && !_ai.IsBusy && _session.Proposal == null && !_typing;
+        if (!show) { _itemBar.Close(); _barItem = null; return; }
+
+        var head = Cam.transform.position;
+        var at = _selected.box.center;
+        if (_itemBar.IsOpen && _barItem == _selected && (at - _barItemAt).magnitude < 0.01f && (head - _barHead).magnitude < 0.7f) return;
+
+        ShowItemBar();
+        _barItem = _selected;
+        _barItemAt = at;
+        _barHead = head;
+
+        const float Near = 0.8f, Far = 1.8f, LowGap = 0.05f, Space = 0.05f; // mét
+        float half = _itemBar.Height * 0.5f, top = at.y + _selected.box.halfExtents.y;
+        bool low = top < head.y - LowGap;
+
+        var line = new Vector3(at.x, low ? top : head.y - 0.1f, at.z) - head;
+        float distance = line.magnitude;
+        if (!low) distance -= Mathf.Max(_selected.box.halfExtents.x, _selected.box.halfExtents.z) + 0.1f;
+        var position = head + line.normalized * Mathf.Clamp(distance, Near, Far);
+        if (low) position.y += half + Space;
+        position.y = Mathf.Clamp(position.y, head.y - 0.7f, head.y + 0.3f);
+
+        line.y = 0f;
+        _itemBar.PlaceAt(position, line.magnitude > 0.05f ? line : Cam.transform.forward);
+        _itemBar.Open();
     }
 
     // Câu có sẵn theo thứ người dùng đang chỉ vào, hoặc tự gõ
     private void ShowAi(List<VrPanel.Item> items)
     {
-        string[] texts;
-        if (!HasRoom)
-            texts = new[] { "Phòng ngủ có giường, tủ, bàn và ghế", "Phòng ngủ chỉ cần giường và tủ", "Phòng ngủ kiểu cổ điển", "Tạo một căn phòng trống" };
-        else if (_selected != null)
-            texts = _marker.HasPoint
-                ? new[] { "Dời cái này ra đây", "Đổi cái này sang mẫu khác", "Đặt cái ghế cạnh cái này" }
-                : new[] { "Dời cái này ra góc phòng", "Đổi cái này sang mẫu khác", "Đặt cái ghế cạnh cái này" };
-        else
-            texts = _marker.HasPoint
-                ? new[] { "Đặt cái ghế ở đây", "Đặt cái tủ ở đây", "Thêm một bộ bàn ghế ở đây" }
-                : new[] { "Thêm một bộ bàn ghế ở góc phòng", "Đổi giường sang kiểu cổ điển", "Xóa hết ghế" };
+        var texts = _aiNew ? AiSuggestions.ForNewRoom(_builder.catalog)
+                           : AiSuggestions.ForEdit(_builder.Current, _selected, _marker.HasPoint);
 
-        items.Add(new VrPanel.Item(HasRoom ? "Tự gõ câu sửa phòng" : "Tự gõ mô tả căn phòng", () => StartTyping(!HasRoom), DesktopUi.AccentColor));
+        items.Add(new VrPanel.Item(_aiNew ? "Tự gõ mô tả căn phòng" : "Tự gõ câu sửa phòng", () => { if (_aiNew) LeaveRoom("dựng phòng mới", () => StartTyping(true)); else StartTyping(false); }, DesktopUi.AccentColor));
         foreach (var text in texts) items.Add(new VrPanel.Item(text, () => Ask(text)));
-        if (HasRoom) items.Add(new VrPanel.Item("Tự gõ mô tả để dựng phòng mới", () => LeaveRoom("dựng phòng mới", () => StartTyping(true))));
-        items.Add(new VrPanel.Item("Quay lại", () => OpenPanel(Page.Main)));
+        items.Add(new VrPanel.Item("Quay lại", () => OpenPanel(_aiNew ? Page.Home : Page.Main)));
         _panel.Show("Chọn yêu cầu gửi cho AI", _message, items, 1);
     }
 
@@ -550,10 +699,9 @@ public class VrInteraction : MonoBehaviour
         {
             _typing = false;
             VrHand.EnableSimulator(true);
-            if (string.IsNullOrWhiteSpace(text)) { OpenPanel(Page.Ai); return; }
+            if (string.IsNullOrWhiteSpace(text)) { OpenAi(_typeNewRoom); return; }
             _lastText = text;
-            if (_typeNewRoom) AskNewRoom(text);
-            else Ask(text);
+            Send(text, _typeNewRoom);
             return;
         }
         if (_prompt.Text == _typed) return;
@@ -594,7 +742,7 @@ public class VrInteraction : MonoBehaviour
             if (VrHand.IsSimulated) rows.Add(new[] { new VrPanel.Item("Dùng bàn phím thật (F2)", () => UseVirtualKeys(false)) });
             else rows.Add(new[] { VrPanel.Item.Label("Người khác có thể gõ hộ bằng bàn phím thật, Enter để gửi.") });
         }
-        _panel.ShowRows(title, _typed + "|", rows, 80f);
+        _panel.ShowRows(title, Lang.Raw(_typed + "|"), rows, 80f);
     }
 
     // ------------------------------------------------------------ Vòng màu
@@ -664,7 +812,7 @@ public class VrInteraction : MonoBehaviour
     private void ExitColors()
     {
         var picker = _picker;
-        if (!picker.Changed) { ClosePicker(); OpenPanel(Page.Main); return; }
+        if (!picker.Changed) { ClosePicker(); _panel.Close(); return; }
         Ask(new Question
         {
             title = "Giữ màu mới?",
@@ -751,14 +899,44 @@ public class VrInteraction : MonoBehaviour
         var items = groups[_group].items;
         var page = items.Skip(_first).Take(PageSize).ToList();
         for (int i = 0; i < page.Count; i += 2)
-            rows.Add(page.Skip(i).Take(2).Select(f => new VrPanel.Item(f.furnitureName, () => Add(f))).ToArray());
+            rows.Add(page.Skip(i).Take(2).Select(f => new VrPanel.Item(f.furnitureName + "   " + f.width.ToString("0.00") + " x " + f.depth.ToString("0.00") + " x " + f.height.ToString("0.00"), () => Add(f))).ToArray());
 
+        rows.Add(PageButtons(items.Count));
+        _panel.ShowRows("Chọn nội thất (rộng x sâu x cao, mét)", "", rows, 88f);
+    }
+
+    private void ShowSaved()
+    {
+        var records = DesignStorage.List().Where(r => r.design != null).ToList();
+        _first = Mathf.Clamp(_first, 0, Mathf.Max(0, records.Count - 1));
+        var rows = new List<VrPanel.Item[]>();
+        foreach (var record in records.Skip(_first).Take(PageSize))
+        {
+            var r = record;
+            bool asking = _confirmDelete == r.id; // xóa là mất hẳn nên phải bấm hai lần
+            rows.Add(new[]
+            {
+                new VrPanel.Item(r.design.designName + "     " + r.design.furniture.Count + " món     " + (r.design.savedAt ?? "").Replace('T', ' '),
+                                 () => LeaveRoom("mở bản khác", () => Load(r.id))) { weight = 5f },
+                new VrPanel.Item(asking ? "Xóa hẳn?" : "Xóa", () =>
+                {
+                    if (!asking) { _confirmDelete = r.id; Refresh(); return; }
+                    _confirmDelete = null;
+                    Say(_session.Delete(r));
+                }, asking ? DesktopUi.DangerColor : DesktopUi.ButtonColor)
+            });
+        }
+        rows.Add(PageButtons(records.Count));
+        _panel.ShowRows("Thiết kế đã lưu (" + records.Count + ")", records.Count == 0 ? "Chưa có bản nào. Vào phòng rồi bấm Lưu." : "", rows, 84f);
+    }
+
+    private VrPanel.Item[] PageButtons(int count)
+    {
         var nav = new List<VrPanel.Item>();
         if (_first > 0) nav.Add(new VrPanel.Item("Trang trước", () => { _first -= PageSize; Refresh(); }));
-        if (_first + PageSize < items.Count) nav.Add(new VrPanel.Item("Trang sau", () => { _first += PageSize; Refresh(); }));
+        if (_first + PageSize < count) nav.Add(new VrPanel.Item("Trang sau", () => { _first += PageSize; Refresh(); }));
         nav.Add(new VrPanel.Item("Quay lại", () => OpenPanel(Page.Main)));
-        rows.Add(nav.ToArray());
-        _panel.ShowRows("Chọn nội thất để thêm", "", rows, 88f);
+        return nav.ToArray();
     }
 
     // ------------------------------------------------------------ Cài đặt, hướng dẫn
@@ -774,6 +952,12 @@ public class VrInteraction : MonoBehaviour
                 new VrPanel.Item("Bàn phím, chuột", SwitchToDesktop) { weight = 1.5f }
             }
         };
+        rows.Add(new[]
+        {
+            VrPanel.Item.Label("Ngôn ngữ", 2f),
+            new VrPanel.Item("Tiếng Việt", () => { if (Lang.IsEnglish) SwitchLanguage(); }, Lang.IsEnglish ? DesktopUi.ButtonColor : DesktopUi.AccentColor) { weight = 1.5f },
+            new VrPanel.Item("English", () => { if (!Lang.IsEnglish) SwitchLanguage(); }, Lang.IsEnglish ? DesktopUi.AccentColor : DesktopUi.ButtonColor) { weight = 1.5f }
+        });
         foreach (var row in settings.Rows())
         {
             var r = row;
@@ -787,7 +971,7 @@ public class VrInteraction : MonoBehaviour
         }
         rows.Add(new[]
         {
-            VrPanel.Item.Label("Thanh menu phía trên", 3f),
+            VrPanel.Item.Label("Thanh công cụ", 3f),
             new VrPanel.Item(settings.showBar ? "Đang bật" : "Đang tắt", () =>
             {
                 settings.showBar = !settings.showBar;
@@ -823,7 +1007,7 @@ public class VrInteraction : MonoBehaviour
         var rows = new List<VrPanel.Item[]> { HelpRow("Việc cần làm", "Trên tay cầm", "Phím trên máy tính") };
         for (int i = 0; i < help.GetLength(0); i++) rows.Add(HelpRow(help[i, 0], help[i, 1], help[i, 2]));
         rows.Add(new[] { new VrPanel.Item("Quay lại", () => OpenPanel(Page.Main)) });
-        _panel.ShowRows("Hướng dẫn", "", rows, 60f);
+        _panel.ShowRows("Hướng dẫn", "", rows, 54f);
     }
 
     private static VrPanel.Item[] HelpRow(string task, string button, string key)
@@ -831,24 +1015,15 @@ public class VrInteraction : MonoBehaviour
         return new[] { VrPanel.Item.Label(task), VrPanel.Item.Label(button), VrPanel.Item.Label(key) };
     }
 
-    // ------------------------------------------------------------ Thanh menu nhanh
+    // ------------------------------------------------------------ Thanh công cụ
     private void BuildBar()
     {
-        _bar.Open();
-        _bar.ShowRows(null, "", new List<VrPanel.Item[]>
-        {
-            new[]
-            {
-                new VrPanel.Item("Bảng", () => OpenPanel(Page.Main)),
-                new VrPanel.Item("Thêm đồ", () => OpenPanel(Page.Furniture)),
-                new VrPanel.Item("Nhờ AI", () => OpenPanel(Page.Ai), DesktopUi.AccentColor),
-                new VrPanel.Item("Lưu", () => Say(_session.Save())),
-                new VrPanel.Item("Hoàn tác", () => { Deselect(); Say(_session.Undo()); }),
-                new VrPanel.Item("Cài đặt", () => OpenPanel(Page.Settings)),
-                new VrPanel.Item("Hướng dẫn", () => OpenPanel(Page.Help))
-            }
-        }, 100f);
-        _bar.Close();
+        string state = RoomName + _session.CanUndo;
+        if (_barState == state) return;
+        _barState = state;
+        var items = Tools();
+        items.Add(VrPanel.Item.Label(RoomName));
+        _bar.ShowRows(null, "", new List<VrPanel.Item[]> { items.Take(5).ToArray(), items.Skip(5).ToArray() }, 88f);
     }
 
     // Thanh đứng yên để dễ bấm, chỉ dời theo khi người dùng quay đi hoặc đi xa
@@ -856,6 +1031,8 @@ public class VrInteraction : MonoBehaviour
     {
         bool show = ControlSettings.Vr.showBar && HasRoom && !_panel.IsOpen && !IsHolding && !_ai.IsBusy && _session.Proposal == null;
         if (!show) { _bar.Close(); return; }
+        BuildBar();
+        if (_dragged == _bar) return;
 
         var head = Cam.transform;
         var toBar = _bar.transform.position - head.position;
@@ -863,7 +1040,7 @@ public class VrInteraction : MonoBehaviour
         toBar.y = forward.y = 0f;
         bool lost = !_bar.IsOpen || toBar.magnitude < BarDistance * 0.5f || toBar.magnitude > BarDistance * 1.5f
                     || Vector3.Dot(toBar.normalized, forward.normalized) < 0.75f; // lệch quá khoảng 40 độ
-        if (lost) _bar.PlaceInFront(head, BarDistance, BarLift);
+        if (lost) _bar.PlaceInFront(head, BarDistance, ControlSettings.Vr.barLift);
         _bar.Open();
     }
 
@@ -879,22 +1056,21 @@ public class VrInteraction : MonoBehaviour
     // ------------------------------------------------------------ Lệnh của các nút
     private void Ask(string text)
     {
-        if (!HasRoom) { AskNewRoom(text); return; }
-        var context = new EditContext
+        if (_aiNew) LeaveRoom("dựng phòng mới", () => Send(text, true));
+        else Send(text, false);
+    }
+
+    private void Send(string text, bool newRoom)
+    {
+        _panel.Close();
+        if (newRoom || !HasRoom) { _ai.Submit(text, Say); return; }
+        _ai.SubmitEdit(text, new EditContext
         {
             selected = _selected,
             viewer = Cam.transform,
             mark = _marker.HasPoint ? _marker.Point : (Vector3?)null,
             markUsed = _marker.Hide
-        };
-        _panel.Close();
-        _ai.SubmitEdit(text, context, Say);
-    }
-
-    private void AskNewRoom(string text)
-    {
-        _panel.Close();
-        _ai.Submit(text, Say);
+        }, Say);
     }
 
     private void BuildEmpty(RoomTemplateData room)
@@ -947,32 +1123,11 @@ public class VrInteraction : MonoBehaviour
         Say("Đã xóa: " + label);
     }
 
-    // Thử lần lượt các món cùng loại. Không món nào vừa thì đề xuất dời đồ xung quanh.
-    private void ReplaceSelected()
+    private void ReplaceSelected(SizeWish size)
     {
-        var options = Placer.AlternativesOf(_selected);
-        if (options.Count == 0) { Say("Catalog không có món khác cùng loại."); return; }
-
-        var before = _session.Snapshot();
-        foreach (var data in options)
-        {
-            string old = Label(_selected);
-            PlacedFurniture replaced;
-            if (!Placer.Replace(_selected, data, out replaced).ok) continue;
-            _session.Remember(before);
-            _selected = replaced;
-            Say("Đã thay: " + old + " -> " + data.furnitureName);
-            return;
-        }
-
-        string reason;
-        var proposal = new ChangeProposal();
-        if (proposal.TryReplace(_selected, options, _builder.Current, Placer, out reason))
-        {
-            _session.Propose(proposal, before, before, false);
-            Say("Cần dời đồ xung quanh để đổi món.");
-        }
-        else Say("Không thay được, giữ món cũ. " + reason);
+        string message;
+        _selected = _session.Swap(_selected, size, out message);
+        Say(message);
     }
 
     private void Decide(bool accepted)
@@ -996,11 +1151,12 @@ public class VrInteraction : MonoBehaviour
         if (_panel.IsOpen) return;
 
         bool fresh = IsHolding || _ai.IsBusy || Time.time < _tipUntil;
-        string text = IsHolding && !_state.ok ? _state.reason : fresh ? _message : "";
+        // Đang cầm thì chỉ báo tình trạng hiện tại, không để lại lời báo của chỗ vừa thử trước đó
+        string text = !IsHolding ? (fresh ? _message : "") : _state.ok ? "Đang cầm: " + Label(_selected) : _state.reason;
         text += "\n" + Hint();
 
         var head = Cam.transform;
-        _tip.text = string.Join("\n", VrPanel.Wrap(text, 0.045f, 1.3f));
+        _tip.text = string.Join("\n", VrPanel.Wrap(Lang.Show(text), 0.045f, 1.3f));
         _tip.transform.position = head.position + head.forward * 1.5f - head.up * 0.5f;
         _tip.transform.rotation = head.rotation;
     }
@@ -1011,6 +1167,7 @@ public class VrInteraction : MonoBehaviour
                menu = VrHand.IsSimulated ? "Phím 1" : "Nút A";
         if (_carrying) return trigger + ": đặt   |   " + grip + ": xoay   |   " + menu + ": hủy";
         if (IsHolding) return "Thả " + grip + ": đặt   |   " + trigger + ": xoay";
+        if (_dragged != null) return "Thả " + grip + ": giữ độ cao này";
         return menu + ": mở bảng   |   " + trigger + ": chọn   |   Giữ " + grip + ": cầm và dời";
     }
 

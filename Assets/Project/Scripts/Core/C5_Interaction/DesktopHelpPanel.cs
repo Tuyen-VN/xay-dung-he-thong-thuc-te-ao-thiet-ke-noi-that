@@ -8,7 +8,8 @@ using UnityEngine.InputSystem;
 public class DesktopHelpPanel : MonoBehaviour
 {
     private const string SeenKey = "VirtualFurniture.HelpSeen";
-    private const float RowHeight = 27f;
+    private const float FullRow = 27f;
+    private static float _row = FullRow; // cửa sổ thấp thì các dòng sát lại cho vừa
 
     public bool IsOpen { get; private set; }
 
@@ -38,7 +39,9 @@ public class DesktopHelpPanel : MonoBehaviour
         if (!IsOpen) return;
         ui.Dim(0.55f);
 
-        const float w = 960f, h = 410f;
+        int lines = Mathf.Max((HelpContent.Desktop.GetLength(0) + 1) / 2, HelpContent.Vr.GetLength(0) + 1);
+        _row = Mathf.Min(FullRow, (ui.Height - 132f) / lines);
+        float w = 960f, h = 116f + lines * _row;
         var r = new Rect((ui.Width - w) * 0.5f, (ui.Height - h) * 0.5f, w, h);
         ui.Panel(r);
         ui.Label(new Rect(r.x + 24f, r.y + 10f, 260f, 40f), "Hướng dẫn sử dụng", 19, DesktopUi.TextColor, TextAnchor.MiddleLeft, true);
@@ -56,7 +59,7 @@ public class DesktopHelpPanel : MonoBehaviour
         int half = (rows.GetLength(0) + 1) / 2;
         for (int i = 0; i < rows.GetLength(0); i++)
         {
-            float x = r.x + 24f + (i < half ? 0f : 468f), y = r.y + 66f + i % half * RowHeight;
+            float x = r.x + 24f + (i < half ? 0f : 468f), y = r.y + 66f + i % half * _row;
             Cell(ui, x, y, 206f, rows[i, 0], false);
             Cell(ui, x + 210f, y, 234f, rows[i, 1], true);
         }
@@ -70,7 +73,7 @@ public class DesktopHelpPanel : MonoBehaviour
         Cell(ui, r.x + 640f, r.y + 58f, 296f, "Phím thay thế trên máy tính", false);
         for (int i = 0; i < rows.GetLength(0); i++)
         {
-            float y = r.y + 58f + (i + 1) * RowHeight;
+            float y = r.y + 58f + (i + 1) * _row;
             Cell(ui, r.x + 24f, y, 300f, rows[i, 0], false);
             Cell(ui, r.x + 340f, y, 280f, rows[i, 1], true);
             Cell(ui, r.x + 640f, y, 296f, rows[i, 2], true);
@@ -81,7 +84,7 @@ public class DesktopHelpPanel : MonoBehaviour
 
     private static void Cell(DesktopUi ui, float x, float y, float width, string text, bool strong)
     {
-        ui.Label(new Rect(x, y, width, RowHeight), text, 15, strong ? DesktopUi.TextColor : DesktopUi.SoftTextColor,
+        ui.Label(new Rect(x, y, width, _row), text, 15, strong ? DesktopUi.TextColor : DesktopUi.SoftTextColor,
                  TextAnchor.MiddleLeft, strong);
     }
 }

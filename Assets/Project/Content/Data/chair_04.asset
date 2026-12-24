@@ -1,0 +1,24 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 07e793009073aed47b07454d55333509, type: 3}
+  m_Name: chair_04
+  m_EditorClassIdentifier: Assembly-CSharp::FurnitureData
+  furnitureId: chair_04
+  furnitureName: "Gh\u1EBF khung th\xE9p"
+  category: 3
+  styles: 04000000
+  materials: 0100000000000000
+  colors: 0100000002000000
+  width: 0.43
+  depth: 0.45
+  height: 0.82
+  furniturePrefab: {fileID: 7500992112226082348, guid: 1d44155c7824f57408c2b63cdd443bca, type: 3}

@@ -107,6 +107,45 @@ public class DesignSession : MonoBehaviour
                                : "Đã hoàn tác. Còn " + _undo.Count + " bước.";
     }
 
+    // ------------------------------------------------------------ Đổi mẫu
+    // Nút Đổi mẫu, Lớn hơn, Nhỏ hơn trên máy tính và trong VR đều đi qua đây.
+    // Trả về món mới, hoặc chính món cũ nếu không đổi được.
+    public PlacedFurniture Swap(PlacedFurniture old, SizeWish size, out string message)
+    {
+        var placer = _builder.Placer;
+        var request = new FurnitureRequest { category = old.data.category, size = size };
+        var options = placer.ReplacementsFor(old, request);
+        if (options.Count == 0)
+        {
+            message = size == SizeWish.Any ? "Catalog không có món khác cùng loại." : FurniturePlacer.NoOption(size);
+            return old;
+        }
+
+        string oldName = old.data.furnitureName, reason = "";
+        var before = Snapshot();
+        PlacedFurniture replaced = null;
+        if (size != SizeWish.Any) placer.ReplaceMatching(old, request, out replaced, out reason);
+        else foreach (var data in options)
+            if (placer.Replace(old, data, out replaced, placer.ShiftLimit(old, data)).ok) break;
+
+        if (replaced != null)
+        {
+            Remember(before);
+            message = "Đã thay: " + oldName + " -> " + replaced.data.furnitureName;
+            return replaced;
+        }
+
+        // Không món nào vừa sẵn: thử dời đồ xung quanh rồi hỏi người dùng
+        var proposal = new ChangeProposal();
+        if (proposal.TryReplace(old, options, _builder.Current, placer, out reason))
+        {
+            Propose(proposal, before, before, false);
+            message = "Cần dời đồ xung quanh để đổi món, hãy chọn Chấp nhận hoặc Từ chối.";
+        }
+        else message = "Không thay được, giữ món cũ. " + reason;
+        return old;
+    }
+
     // ------------------------------------------------------------ Đề xuất chờ người dùng quyết định
     // Khác null: phòng đang ở trạng thái xem trước, chưa được sửa gì khác.
     public ChangeProposal Proposal { get; private set; }

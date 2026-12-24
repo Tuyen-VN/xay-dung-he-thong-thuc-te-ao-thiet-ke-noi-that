@@ -56,6 +56,7 @@ public class VrPanel : MonoBehaviour
     private int _hover = -1;
 
     public bool IsOpen { get { return gameObject.activeSelf; } }
+    public float Height { get { return _height / UnitsPerMeter; } } // mét
 
     public static VrPanel Create(float width = 1240f)
     {
@@ -70,15 +71,39 @@ public class VrPanel : MonoBehaviour
     public void Close() { gameObject.SetActive(false); }
 
     // Đặt bảng thẳng đứng trước mặt người dùng
-    public void PlaceInFront(Transform head, float distance, float lift = -0.1f)
+    // turn: lệch sang phải bấy nhiêu độ, để không che thứ đang nhìn
+    public void PlaceInFront(Transform head, float distance, float lift = -0.1f, float turn = 0f)
     {
         var forward = head.forward;
         forward.y = 0f;
         // Đang nhìn thẳng xuống hoặc lên thì lấy hướng ngang của đỉnh đầu
         if (forward.magnitude < 0.05f) { forward = head.up; forward.y = 0f; }
-        forward = forward.normalized;
-        transform.position = head.position + forward * distance + Vector3.up * lift;
+        forward = Quaternion.Euler(0f, turn, 0f) * forward.normalized;
+        PlaceAt(head.position + forward * distance + Vector3.up * lift, forward);
+    }
+
+    // Đặt bảng thẳng đứng tại một điểm, lưng bảng theo hướng 'forward'
+    public void PlaceAt(Vector3 position, Vector3 forward)
+    {
+        transform.position = position;
         transform.rotation = Quaternion.Euler(0f, Mathf.Atan2(forward.x, forward.z) * Mathf.Rad2Deg, 0f);
+    }
+
+    public void SetHeight(float y)
+    {
+        var p = transform.position;
+        transform.position = new Vector3(p.x, y, p.z);
+    }
+
+    // Điểm tia cắt mặt phẳng chứa bảng, kể cả khi đã ra ngoài mép bảng. Dùng khi đang kéo bảng lên xuống.
+    public bool PlanePoint(Vector3 origin, Vector3 direction, out Vector3 point)
+    {
+        var back = transform.rotation * new Vector3(0f, 0f, 1f);
+        float along = Vector3.Dot(direction, back);
+        point = origin;
+        if (along < 0.05f) return false;
+        point = origin + direction * (Vector3.Dot(transform.position - origin, back) / along);
+        return true;
     }
 
     // Các nút bằng nhau, xếp thành nhiều cột
@@ -147,7 +172,7 @@ public class VrPanel : MonoBehaviour
     {
         Clear();
         float inner = _width - Margin * 2f, gap = rowHeight < 70f ? 6f : Gap;
-        var lines = Wrap(note, 34f, inner);
+        var lines = Wrap(Lang.Show(note), 34f, inner);
         _height = Margin * 2f + (title != null ? TitleHeight : 0f) + lines.Count * LineHeight + (lines.Count > 0 ? Gap : 0f)
                   + rows.Count * rowHeight + Mathf.Max(0, rows.Count - 1) * gap;
 
@@ -272,15 +297,21 @@ public class VrPanel : MonoBehaviour
         return mesh;
     }
 
+    // Dự án dùng không gian màu Linear. Unity không tự đổi màu ghi vào lưới và chữ 3D,
+    // nên không đổi ở đây thì mọi màu bị nhạt so với bản máy tính.
+    private static Color Shown(Color c) { return QualitySettings.activeColorSpace == ColorSpace.Linear ? c.linear : c; }
+
     private static void SetColor(Mesh mesh, Color c)
     {
         var colors = new Color[mesh.vertices.Length];
+        c = Shown(c);
         for (int i = 0; i < colors.Length; i++) colors[i] = c;
         mesh.colors = colors;
     }
 
     private void AddText(string text, Rect r, float size, Color color, bool centered)
     {
+        text = Lang.Show(text);
         // Chữ dài hơn chỗ chứa thì thu nhỏ cho vừa
         float width = Measure(text, size);
         if (width > r.width) size *= r.width / width;
@@ -303,7 +334,7 @@ public class VrPanel : MonoBehaviour
         label.characterSize = size * 10f / FontPixels; // quy ước của TextMesh: 10 pixel chữ = 1 đơn vị
         label.anchor = anchor;
         label.alignment = anchor == TextAnchor.MiddleCenter ? TextAlignment.Center : TextAlignment.Left;
-        label.color = color;
+        label.color = Shown(color);
         renderer.sharedMaterial = label.font.material;
         renderer.sortingOrder = 102;
         return label;

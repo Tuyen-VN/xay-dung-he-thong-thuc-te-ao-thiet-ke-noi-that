@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: Bed_02
   m_EditorClassIdentifier: Assembly-CSharp::FurnitureData
   furnitureId: bed_02
-  furnitureName: "Gi\u01B0\u1EDDng \u0111\xF4i"
+  furnitureName: "Gi\u01B0\u1EDDng \u0111\xF4i l\u1EDBn"
   category: 0
   styles: 00000000
   materials: 00000000

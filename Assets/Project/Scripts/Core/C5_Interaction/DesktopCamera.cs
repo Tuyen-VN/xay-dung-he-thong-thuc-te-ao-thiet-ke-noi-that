@@ -17,10 +17,14 @@ public class DesktopCamera : MonoBehaviour
 
     // Mét, tính từ mép sàn. Tường lấn vào trong mép sàn tới 12 cm, cộng khoảng cách để mắt không lọt vào tường.
     private const float WallMargin = 0.3f;
+    private const float BodyRadius = 0.2f;   // mét, khoảng cách tới đồ đạc
+    private const float SmoothTime = 0.08f;  // giây, để lúc bắt đầu và lúc dừng không bị giật
+    private const float MaxFrame = 0.05f;    // giây, khung hình nào bị khựng thì không nhảy một đoạn dài
 
     private float _yaw;
     private float _pitch;
     private float _floorY;
+    private Vector3 _velocity;
     private RoomBuilder _builder;
     private DesktopInteraction _interaction;
 
@@ -35,6 +39,7 @@ public class DesktopCamera : MonoBehaviour
         var e = transform.eulerAngles;
         _yaw = e.y;
         _pitch = e.x > 180f ? e.x - 360f : e.x;
+        QualitySettings.vSyncCount = 1; // khung hình đều hơn, đi lại đỡ giật
         GetComponent<Camera>().nearClipPlane = 0.05f; // đứng sát đồ không bị cắt hình
     }
 
@@ -83,7 +88,7 @@ public class DesktopCamera : MonoBehaviour
 
         // Đang gõ chữ thì W A S D là chữ, không phải lệnh đi
         if (_interaction == null && _builder != null) _interaction = _builder.GetComponent<DesktopInteraction>();
-        if (_interaction != null && _interaction.IsTyping) return;
+        if (_interaction != null && _interaction.IsTyping) { _velocity = Vector3.zero; return; }
 
         var dir = Vector3.zero;
         if (kb.wKey.isPressed) dir.z += 1f;
@@ -92,10 +97,17 @@ public class DesktopCamera : MonoBehaviour
         if (kb.aKey.isPressed) dir.x -= 1f;
 
         float speed = ControlSettings.Desktop.walkSpeed * (kb.leftShiftKey.isPressed ? runFactor : 1f);
-        var pos = transform.position + Quaternion.Euler(0f, _yaw, 0f) * dir.normalized * speed * Time.deltaTime;
+        float time = Mathf.Min(Time.deltaTime, MaxFrame);
+        var wanted = Quaternion.Euler(0f, _yaw, 0f) * dir.normalized * speed;
+        _velocity += (wanted - _velocity) * (1f - Mathf.Exp(-time / SmoothTime));
+        if (dir.sqrMagnitude < 0.01f && _velocity.magnitude < 0.01f) _velocity = Vector3.zero;
+
+        var from = transform.position;
+        var pos = from + _velocity * time;
         pos.y = _floorY + eyeHeight;
-        // Đi sát tường thì trượt dọc theo tường, không xuyên qua
-        if (_builder != null && _builder.Current != null) pos = _builder.Current.KeepInside(pos, WallMargin);
+        // Đi sát tường hoặc đồ đạc thì trượt dọc theo, không xuyên qua
+        if (_builder != null && _builder.Current != null)
+            pos = _builder.Current.Step(from, pos, WallMargin, BodyRadius, _interaction != null ? _interaction.HeldItem : null, float.MinValue);
         transform.position = pos;
     }
 }

@@ -100,7 +100,7 @@ public class DesktopPromptPanel : MonoBehaviour
         string caret = Time.unscaledTime % 1f < 0.5f ? "|" : "";
         bool empty = _text.Length == 0;
         ui.Label(new Rect(box.x + 14f, box.y + 10f, box.width - 28f, box.height - 16f),
-                 empty ? caret + " Gõ yêu cầu của bạn..." : _text + caret, 17, empty ? DesktopUi.SoftTextColor : DesktopUi.TextColor);
+                 empty ? caret + " Gõ yêu cầu của bạn..." : Lang.Raw(_text + caret), 17, empty ? DesktopUi.SoftTextColor : DesktopUi.TextColor);
 
         ui.Label(new Rect(r.x + 24f, r.y + 158f, 300f, 22f), "Gợi ý, bấm để điền:", 14, DesktopUi.SoftTextColor);
         float half = (w - 56f) * 0.5f;
